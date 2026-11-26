@@ -10,17 +10,9 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/app"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
+	"github.com/Screener-masterskaya/Screener_backend/internal/logger"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/postgres"
-)
-
-const (
-	lvlDebug = "debug"
-	lvlInfo  = "info"
-	lvlWarn  = "warn"
-	lvlError = "error"
-	logJSON  = "json"
-	logText  = "text"
 )
 
 func main() {
@@ -36,14 +28,18 @@ func run() int {
 		return 1
 	}
 
-	log := setupLogger(cfg.LogLevel, cfg.LogFormat)
+	log, err := logger.New(os.Stdout, cfg.LogLevel, cfg.LogFormat)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "init logger:", err)
+		return 1
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
 	pool, err := postgres.NewPool(ctx, cfg.DatabaseURL, cfg.Postgres)
 	if err != nil {
-		log.Error("failed to initialize PostgreSQL pool", Err(err))
+		log.Error("failed to initialize PostgreSQL pool", slog.Any("error", err))
 		return 1
 	}
 	defer pool.Close()
@@ -53,7 +49,7 @@ func run() int {
 	// которые client_golang регистрирует автоматически.
 	httpMetrics := metrics.NewHTTP(nil)
 	if err := metrics.RegisterPool(nil, pool); err != nil {
-		log.Error("failed to register pgxpool metrics", Err(err))
+		log.Error("failed to register pgxpool metrics", slog.Any("error", err))
 		return 1
 	}
 
@@ -76,60 +72,12 @@ func run() int {
 	metricsErr := <-metricsErrCh
 
 	if appErr != nil {
-		log.Error("stopped with error", Err(appErr))
+		log.Error("stopped with error", slog.Any("error", appErr))
 		return 1
 	}
 	if metricsErr != nil {
-		log.Error("metrics server stopped with error", Err(metricsErr))
+		log.Error("metrics server stopped with error", slog.Any("error", metricsErr))
 		return 1
 	}
 	return 0
-}
-
-// setupLogger configures and returns a structured logger for the given level and format.
-// It falls back to a text debug logger when an unrecognized format is provided.
-// TODO: move to a separate package with a logger
-func setupLogger(logLevel, logFormat string) *slog.Logger {
-	var log *slog.Logger
-
-	switch logFormat {
-	case logJSON:
-		switch logLevel {
-		case lvlDebug:
-			log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		case lvlInfo:
-			log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-		case lvlWarn:
-			log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
-		case lvlError:
-			log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-		default:
-			log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		}
-	case logText:
-		switch logLevel {
-		case lvlDebug:
-			log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		case lvlInfo:
-			log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-		case lvlWarn:
-			log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
-		case lvlError:
-			log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
-		default:
-			log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		}
-	default:
-		log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	}
-
-	return log
-}
-
-// Err formats an error as a structured slog attribute under the "error" key.
-func Err(err error) slog.Attr {
-	return slog.Attr{
-		Key:   "error",
-		Value: slog.StringValue(err.Error()),
-	}
 }

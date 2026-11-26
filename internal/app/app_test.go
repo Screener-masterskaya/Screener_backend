@@ -24,7 +24,7 @@ func (okPinger) Ping(context.Context) error { return nil }
 
 func testRouter() http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return newRouter(health.New(logger, time.Second), nil)
+	return newRouter(logger, health.New(logger, time.Second), nil)
 }
 
 func TestRouterHealthRoutes(t *testing.T) {

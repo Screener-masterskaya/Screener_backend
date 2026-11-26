@@ -29,7 +29,7 @@ type App struct {
 // передайте nil, чтобы отключить инструментацию.
 func NewApp(cfg *config.Config, log *slog.Logger, db health.Pinger, httpMetrics *metrics.HTTP) *App {
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
-	handler := newRouter(healthHandler, httpMetrics)
+	handler := newRouter(log, healthHandler, httpMetrics)
 
 	srv := &http.Server{
 		Addr:         cfg.Address,
@@ -37,6 +37,8 @@ func NewApp(cfg *config.Config, log *slog.Logger, db health.Pinger, httpMetrics 
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
 		IdleTimeout:  cfg.IdleTimeout,
+		// Errors reported by net/http itself use the same log format.
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError),
 	}
 
 	return &App{
