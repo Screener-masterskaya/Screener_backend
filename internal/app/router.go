@@ -32,7 +32,8 @@ func newRouter(log *slog.Logger, healthHandler *health.Handler, httpMetrics *met
 
 	// Order matters: the access log needs the request ID, and both the access log
 	// and the metrics must wrap Recovery to see the 500 it writes after a panic.
-	router.Use(httpmw.RequestID, httpmw.AccessLog(log))
+	// Probes are not access-logged: they run every few seconds and would be noise.
+	router.Use(httpmw.RequestID, httpmw.AccessLog(log, healthzPath, readyzPath))
 	if httpMetrics != nil {
 		router.Use(httpMetrics.Middleware)
 	}
