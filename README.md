@@ -54,12 +54,14 @@ PostgreSQL доступен приложению по адресу `postgres:543
 
 ## Метрики
 
-Приложение экспортирует метрики Prometheus на отдельном адресе `METRICS_ADDR`
-(по умолчанию `:9090`), недоступном на публичном порту API:
+При локальном запуске через `make run` приложение отдаёт метрики на отдельном
+адресе `METRICS_ADDR` (по умолчанию `:9090`). С настройками по умолчанию они
+доступны по адресу <http://localhost:9090/metrics>.
 
-```
-http://localhost:9090/metrics
-```
+При запуске через Docker Compose Prometheus собирает метрики приложения с
+`http://app:9090/metrics` внутри сети Compose. Чтобы посмотреть их с компьютера,
+откройте [интерфейс Prometheus](http://localhost:9090). В этом режиме
+`http://localhost:9090/metrics` показывает метрики самого Prometheus.
 
 Собираются:
 
@@ -85,3 +87,48 @@ docker compose logs -f postgres
 ```
 
 Для выхода из просмотра логов нажмите Ctrl+C.
+
+## Мониторинг
+
+После `make up` откройте [Prometheus](http://localhost:9090). На странице
+[Targets](http://localhost:9090/targets) цель `app` должна показывать `UP`.
+Prometheus опрашивает `http://app:9090/metrics` в сети Compose каждые 15 секунд.
+Приложению нужен `METRICS_ADDR=:9090` в `.env`. Том `prometheus_data` хранит историю за 7 дней.
+
+### Запросы в PromQL
+
+Среднее число HTTP-запросов в секунду за последние 5 минут:
+
+```promql
+sum(rate(screener_http_requests_total{job="app"}[5m]))
+```
+
+Процент ответов 5xx за последние 5 минут (при нулевом трафике доля не определена):
+
+```promql
+100 * (sum(rate(screener_http_requests_total{job="app",status=~"5.."}[5m])) or vector(0))
+  / sum(rate(screener_http_requests_total{job="app"}[5m]))
+```
+
+p95 длительности HTTP-запросов в секундах за последние 5 минут:
+
+```promql
+histogram_quantile(0.95, sum by (le) (rate(screener_http_request_duration_seconds_bucket{job="app"}[5m])))
+```
+
+### Проверка алертов
+
+Остановите приложение командой `docker compose stop app`. На странице
+[Alerts](http://localhost:9090/alerts) правило `ScreenerAppDown` перейдёт в
+`Firing` после минуты непрерывной недоступности. Выполните `docker compose start app`
+и дождитесь восстановления цели. Правило `ScreenerHigh5xxRate` срабатывает, если
+доля ответов 5xx за скользящее окно 5 минут превышает 5% в течение 2 минут.
+
+Проверки из корня репозитория (для Git Bash на Windows предварительно выполните
+`export MSYS_NO_PATHCONV=1`):
+
+```bash
+docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker compose exec -T prometheus promtool check rules /etc/prometheus/alerts.yml
+docker compose exec -T -w /etc/prometheus/tests prometheus promtool test rules alerts.test.yml
+```
