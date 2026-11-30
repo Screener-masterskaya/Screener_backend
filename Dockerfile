@@ -22,6 +22,7 @@ FROM alpine:3.24.4 AS migrate
 COPY --from=migration-build /go/bin/goose /usr/local/bin/goose
 
 WORKDIR /migrations
+COPY migrations /migrations
 
 ENTRYPOINT ["goose"]
 
