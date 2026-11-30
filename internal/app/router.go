@@ -2,12 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
+	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 )
 
@@ -26,16 +27,17 @@ const (
 // Эндпоинт метрик намеренно НЕ смонтирован здесь: он обслуживается на
 // отдельном адресе (METRICS_ADDR), чтобы не быть доступным на публичном
 // порту API.
-//
-// TODO: add middleware with a logger.
-func newRouter(healthHandler *health.Handler, httpMetrics *metrics.HTTP) http.Handler {
+func newRouter(log *slog.Logger, healthHandler *health.Handler, httpMetrics *metrics.HTTP) http.Handler {
 	router := chi.NewRouter()
 
-	router.Use(middleware.RequestID)
+	// Order matters: the access log needs the request ID, and both the access log
+	// and the metrics must wrap Recovery to see the 500 it writes after a panic.
+	// Probes are not access-logged: they run every few seconds and would be noise.
+	router.Use(httpmw.RequestID, httpmw.AccessLog(log, healthzPath, readyzPath))
 	if httpMetrics != nil {
 		router.Use(httpMetrics.Middleware)
 	}
-	router.Use(middleware.Recoverer)
+	router.Use(httpmw.Recovery(log))
 
 	router.Get(healthzPath, healthHandler.Liveness)
 	router.Get(readyzPath, healthHandler.Readiness)
