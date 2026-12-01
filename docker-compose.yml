@@ -29,6 +29,8 @@ services:
     ports:
       - "8080:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     healthcheck: # Liveness: /healthz не зависит от базы
@@ -38,6 +40,21 @@ services:
       retries: 3
       start_period: 10s
     restart: unless-stopped
+    networks:
+      - app-network
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: ${DATABASE_URL}
+    command: ["up"]
+    volumes:
+      - ./migrations:/migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - app-network
 
