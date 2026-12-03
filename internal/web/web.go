@@ -40,9 +40,16 @@ type navItem struct {
 	Href  string
 }
 
-var navigation = []navItem{
-	{Key: "home", Label: "Главная", Href: "/"},
-	{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"},
+var (
+	homeNav  = navItem{Key: "home", Label: "Главная", Href: "/"}
+	uiKitNav = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
+)
+
+// Options configures the UI.
+type Options struct {
+	// UIKit enables the /ui-kit component showcase and its menu entry.
+	// It is a developer tool and stays off in production.
+	UIKit bool
 }
 
 // navLink is a navigation entry prepared for the layout.
@@ -64,11 +71,13 @@ type Handler struct {
 	log    *slog.Logger
 	pages  map[string]*template.Template
 	static http.Handler
+	uiKit  bool
+	nav    []navItem
 }
 
 // New parses all templates once. A broken template fails here, at startup,
 // instead of on the first request that uses it.
-func New(log *slog.Logger) (*Handler, error) {
+func New(log *slog.Logger, opts Options) (*Handler, error) {
 	base, err := template.New("").Funcs(template.FuncMap{"dict": dict}).
 		ParseFS(assets, "templates/layout.html", "templates/components.html")
 	if err != nil {
@@ -99,10 +108,17 @@ func New(log *slog.Logger) (*Handler, error) {
 		return nil, fmt.Errorf("static files: %w", err)
 	}
 
+	nav := []navItem{homeNav}
+	if opts.UIKit {
+		nav = append(nav, uiKitNav)
+	}
+
 	return &Handler{
 		log:    log,
 		pages:  pages,
 		static: http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
+		uiKit:  opts.UIKit,
+		nav:    nav,
 	}, nil
 }
 
@@ -111,8 +127,10 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(securityHeaders)
 		r.Get("/", h.home)
-		r.Get("/ui-kit", h.uiKit)
-		r.Get("/ui-kit/demo", h.uiKitDemo)
+		if h.uiKit {
+			r.Get("/ui-kit", h.uiKitPage)
+			r.Get("/ui-kit/demo", h.uiKitDemo)
+		}
 	})
 	r.Handle("/static/*", h.static)
 }
@@ -121,7 +139,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusOK, "home", "Главная", nil)
 }
 
-func (h *Handler) uiKit(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) uiKitPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusOK, "ui-kit", "Компоненты", nil)
 }
 
@@ -146,7 +164,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, nam
 	}
 
 	var buf bytes.Buffer
-	err := t.ExecuteTemplate(&buf, "layout", page{Title: title, Nav: navFor(name), Data: data})
+	err := t.ExecuteTemplate(&buf, "layout", page{Title: title, Nav: h.navFor(name), Data: data})
 	if err != nil {
 		h.serverError(w, r, fmt.Errorf("render page %q: %w", name, err))
 		return
@@ -186,7 +204,7 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, err error)
 
 	var buf bytes.Buffer
 	if t, ok := h.pages["error"]; ok {
-		if err := t.ExecuteTemplate(&buf, "layout", page{Title: "Ошибка", Nav: navFor(""), Data: data}); err == nil {
+		if err := t.ExecuteTemplate(&buf, "layout", page{Title: "Ошибка", Nav: h.navFor(""), Data: data}); err == nil {
 			writeHTML(w, http.StatusInternalServerError, &buf)
 			return
 		}
@@ -202,9 +220,9 @@ func writeHTML(w http.ResponseWriter, status int, body *bytes.Buffer) {
 }
 
 // navFor marks the navigation entry of the current page as active.
-func navFor(current string) []navLink {
-	links := make([]navLink, len(navigation))
-	for i, item := range navigation {
+func (h *Handler) navFor(current string) []navLink {
+	links := make([]navLink, len(h.nav))
+	for i, item := range h.nav {
 		links[i] = navLink{Label: item.Label, Href: item.Href, Active: item.Key == current}
 	}
 	return links

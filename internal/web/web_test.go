@@ -15,20 +15,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newTestHandler(t *testing.T) *Handler {
+func newTestHandlerWith(t *testing.T, opts Options) *Handler {
 	t.Helper()
 
-	h, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), opts)
 	require.NoError(t, err)
 	return h
 }
 
+func newTestHandler(t *testing.T) *Handler {
+	t.Helper()
+	return newTestHandlerWith(t, Options{UIKit: true})
+}
+
+func routerFor(h *Handler) http.Handler {
+	r := chi.NewRouter()
+	h.Routes(r)
+	return r
+}
+
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
-
-	r := chi.NewRouter()
-	newTestHandler(t).Routes(r)
-	return r
+	return routerFor(newTestHandler(t))
 }
 
 func get(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
@@ -73,6 +81,24 @@ func TestPages(t *testing.T) {
 			assert.NotContains(t, body, "no value")
 		})
 	}
+}
+
+func TestUIKitDisabled(t *testing.T) {
+	router := routerFor(newTestHandlerWith(t, Options{UIKit: false}))
+
+	for _, path := range []string{"/ui-kit", "/ui-kit/demo"} {
+		t.Run(path, func(t *testing.T) {
+			assert.Equal(t, http.StatusNotFound, get(t, router, path).Code)
+		})
+	}
+
+	t.Run("menu has no showcase link", func(t *testing.T) {
+		rec := get(t, router, "/")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.NotContains(t, rec.Body.String(), `href="/ui-kit"`)
+		assert.Contains(t, rec.Body.String(), `href="/" class="nav-link nav-link-active"`)
+	})
 }
 
 func TestUIKitShowsAllComponents(t *testing.T) {

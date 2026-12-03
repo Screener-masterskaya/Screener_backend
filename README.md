@@ -44,10 +44,11 @@ docker compose ps
 ## Веб-интерфейс
 
 UI рендерится на сервере: `html/template` + [HTMX](https://htmx.org) + [Tailwind CSS](https://tailwindcss.com),
-без JS-сборки и npm. Код — в `internal/web`, шаблоны и статика встроены в бинарник через `embed`.
+без JS-сборки и npm. Код - в `internal/web`, шаблоны и статика встроены в бинарник через `embed`.
 
-- [http://localhost:8080/](http://localhost:8080/) — главная;
-- [http://localhost:8080/ui-kit](http://localhost:8080/ui-kit) — витрина общих компонентов.
+- [http://localhost:8080/](http://localhost:8080/) - главная;
+- [http://localhost:8080/ui-kit](http://localhost:8080/ui-kit) - витрина общих компонентов.
+  Включена везде, кроме `APP_ENV=production`: это инструмент разработчика.
 
 ```text
 internal/web/
@@ -64,7 +65,7 @@ internal/web/
 1. Создайте `internal/web/templates/pages/<name>.html` с блоком `{{define "content"}}…{{end}}`.
    Собирайте разметку из компонентов и классов витрины `/ui-kit`, а не из своих стилей.
 2. Добавьте обработчик и маршрут в `internal/web/web.go`: `h.render(w, r, http.StatusOK, "<name>", "Заголовок", data)`.
-3. Если страница нужна в меню, добавьте её в `navigation`.
+3. Если страница нужна в меню, объявите для неё `navItem` рядом с `homeNav` и добавьте в список `nav` в `New`.
 4. Пересоберите CSS, если использовали новые классы Tailwind.
 
 ### Сборка CSS

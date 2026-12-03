@@ -62,15 +62,15 @@
     <p class="mb-3 text-sm text-slate-600">Образцы с демо-текстом: настоящих данных и ошибок здесь нет.</p>
     <div class="grid gap-4">
       <div>
-        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>empty-state</code> — список пуст</p>
+        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>empty-state</code> - список пуст</p>
         {{template "empty-state" dict "Title" "Пока нет фактов" "Text" "Добавьте факт вручную или загрузите квартал через AI-агента." "Action" (dict "Href" "/ui-kit" "Label" "Добавить факт")}}
       </div>
       <div>
-        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>error-state</code> — данные не загрузились</p>
+        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>error-state</code> - данные не загрузились</p>
         {{template "error-state" dict "Text" "Не удалось загрузить матрицу. Попробуйте обновить страницу." "RequestID" "a81e3f0c9d2b"}}
       </div>
       <div>
-        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>loading</code> — идёт загрузка</p>
+        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>loading</code> - идёт загрузка</p>
         <div class="card">{{template "loading" dict}}</div>
       </div>
     </div>

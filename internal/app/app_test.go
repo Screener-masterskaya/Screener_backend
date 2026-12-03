@@ -27,7 +27,7 @@ func testRouter(t *testing.T) http.Handler {
 	t.Helper()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	webHandler, err := web.New(logger)
+	webHandler, err := web.New(logger, web.Options{UIKit: true})
 	require.NoError(t, err)
 
 	return newRouter(logger, health.New(logger, time.Second), webHandler, nil)
@@ -98,6 +98,31 @@ func TestRouterMetricsNotExposedOnAPIPort(t *testing.T) {
 	// Эндпоинт Prometheus обслуживается только на выделенном сервере
 	// METRICS_ADDR и не должен быть доступен через публичный API-роутер.
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestNewAppUIKitDependsOnEnv(t *testing.T) {
+	tests := []struct {
+		appEnv   string
+		wantCode int
+	}{
+		{appEnv: "development", wantCode: http.StatusOK},
+		{appEnv: "staging", wantCode: http.StatusOK},
+		{appEnv: envProduction, wantCode: http.StatusNotFound},
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	for _, tt := range tests {
+		t.Run(tt.appEnv, func(t *testing.T) {
+			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil)
+			require.NoError(t, err)
+
+			rec := httptest.NewRecorder()
+			application.server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui-kit", nil))
+
+			assert.Equal(t, tt.wantCode, rec.Code)
+		})
+	}
 }
 
 func TestAppRunAndGracefulShutdown(t *testing.T) {

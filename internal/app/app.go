@@ -17,6 +17,10 @@ import (
 // readinessTimeout bounds each dependency check in /readyz.
 const readinessTimeout = 2 * time.Second
 
+// envProduction is the APP_ENV value of the production deployment.
+// Developer tools such as the UI component showcase are disabled there.
+const envProduction = "production"
+
 // App wires together configuration, structured logging, and the HTTP server lifecycle.
 type App struct {
 	cfg    *config.Config
@@ -32,7 +36,7 @@ type App struct {
 func NewApp(cfg *config.Config, log *slog.Logger, db health.Pinger, httpMetrics *metrics.HTTP) (*App, error) {
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
-	webHandler, err := web.New(log)
+	webHandler, err := web.New(log, web.Options{UIKit: cfg.AppEnv != envProduction})
 	if err != nil {
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
