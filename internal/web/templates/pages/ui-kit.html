@@ -1,0 +1,95 @@
+{{define "content"}}
+{{template "page-header" dict "Title" "Компоненты" "Subtitle" "Витрина общих компонентов. Новые экраны собираются из них, а не копируют стили."}}
+
+<div class="space-y-8">
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Кнопки</h2>
+    <div class="flex flex-wrap gap-3">
+      <button type="button" class="btn btn-primary">Основная</button>
+      <button type="button" class="btn btn-secondary">Второстепенная</button>
+      <button type="button" class="btn btn-primary" disabled>Недоступна</button>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Бейджи</h2>
+    <div class="flex flex-wrap gap-2">
+      {{template "badge" dict "Text" "draft"}}
+      {{template "badge" dict "Text" "published" "Tone" "success"}}
+      {{template "badge" dict "Text" "suggested" "Tone" "warning"}}
+      {{template "badge" dict "Text" "rejected" "Tone" "danger"}}
+      {{template "badge" dict "Text" "E3" "Tone" "info"}}
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Поля ввода</h2>
+    <div class="card grid gap-4 sm:grid-cols-2">
+      {{template "field" dict "Name" "matrix-name" "Label" "Название матрицы" "Placeholder" "Backend Engineer"}}
+      {{template "field" dict "Name" "skill-key" "Label" "Ключ навыка" "Value" "System Design" "Error" "Ключ пишется в kebab-case, например system-design"}}
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Карточка</h2>
+    <div class="card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-base font-semibold">Backend Engineer</h3>
+        {{template "badge" dict "Text" "published" "Tone" "success"}}
+      </div>
+      <p class="mt-1 text-sm text-slate-600">5 уровней · 15 навыков · версия 1</p>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Таблица</h2>
+    <div class="card overflow-x-auto p-0 sm:p-0">
+      <table class="table">
+        <thead>
+          <tr><th>Навык</th><th>Категория</th><th>Уровень</th><th>Статус</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>system-design</td><td>Architecture</td><td>E3</td><td>{{template "badge" dict "Text" "accepted" "Tone" "success"}}</td></tr>
+          <tr><td>postgresql</td><td>Databases</td><td>E2</td><td>{{template "badge" dict "Text" "suggested" "Tone" "warning"}}</td></tr>
+          <tr><td>incident-management</td><td>SRE</td><td>E2</td><td>{{template "badge" dict "Text" "rejected" "Tone" "danger"}}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-1 text-lg font-semibold">Состояния экрана</h2>
+    <p class="mb-3 text-sm text-slate-600">Образцы с демо-текстом: настоящих данных и ошибок здесь нет.</p>
+    <div class="grid gap-4">
+      <div>
+        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>empty-state</code> — список пуст</p>
+        {{template "empty-state" dict "Title" "Пока нет фактов" "Text" "Добавьте факт вручную или загрузите квартал через AI-агента." "Action" (dict "Href" "/ui-kit" "Label" "Добавить факт")}}
+      </div>
+      <div>
+        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>error-state</code> — данные не загрузились</p>
+        {{template "error-state" dict "Text" "Не удалось загрузить матрицу. Попробуйте обновить страницу." "RequestID" "a81e3f0c9d2b"}}
+      </div>
+      <div>
+        <p class="mb-2 text-xs font-medium text-slate-500">Пример: <code>loading</code> — идёт загрузка</p>
+        <div class="card">{{template "loading" dict}}</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Загрузка через HTMX</h2>
+    <div class="card space-y-4">
+      <button type="button" class="btn btn-secondary" hx-get="/ui-kit/demo" hx-target="#demo-result" hx-indicator="#demo-loading">Загрузить фрагмент</button>
+      {{template "loading-indicator" dict "ID" "demo-loading" "Text" "Загружаем фрагмент…"}}
+      <div id="demo-result"></div>
+    </div>
+  </section>
+</div>
+{{end}}
+
+{{/* demo-result: фрагмент для /ui-kit/demo, подставляется HTMX без перезагрузки страницы. */}}
+{{define "demo-result"}}
+<div class="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+  Фрагмент загружен с сервера в {{.}} без перезагрузки страницы.
+</div>
+{{end}}

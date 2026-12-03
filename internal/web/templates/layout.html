@@ -1,0 +1,36 @@
+{{define "layout"}}<!doctype html>
+<html lang="ru" class="h-full bg-slate-50">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{- /*
+    includeIndicatorStyles: стили индикатора лежат в app.css, HTMX не вставляет свои inline-стили (их запретил бы CSP).
+    responseHandling: ответы 4xx/5xx тоже подставляются в страницу, чтобы сервер мог показать компонент error-state.
+  */}}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
+  <title>{{.Title}} · Screener</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body class="flex min-h-full flex-col text-slate-900 antialiased">
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+      <a href="/" class="text-lg font-semibold tracking-tight text-slate-900">Screener</a>
+      <nav class="flex flex-wrap gap-1" aria-label="Основная навигация">
+        {{- range .Nav}}
+        <a href="{{.Href}}" class="nav-link{{if .Active}} nav-link-active{{end}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>
+        {{- end}}
+      </nav>
+    </div>
+  </header>
+
+  <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:py-8">
+    {{template "content" .}}
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white">
+    <div class="mx-auto w-full max-w-5xl px-4 py-4 text-xs text-slate-500">Screener · ранняя версия</div>
+  </footer>
+</body>
+</html>
+{{end}}

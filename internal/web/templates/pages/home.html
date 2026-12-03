@@ -1,0 +1,19 @@
+{{define "content"}}
+{{template "page-header" dict "Title" "Screener" "Subtitle" "Матрицы компетенций, оценка текущего уровня и план роста."}}
+
+<div class="grid gap-4 sm:grid-cols-2">
+  <div class="card">
+    <h2 class="text-base font-semibold">Библиотека матриц</h2>
+    <p class="mt-1 text-sm text-slate-600">Готовые матрицы по трекам: Backend, QA, Fullstack, DevOps, SRE, аналитика.</p>
+  </div>
+  <div class="card">
+    <h2 class="text-base font-semibold">Evidence-first</h2>
+    <p class="mt-1 text-sm text-slate-600">Оценка опирается на факты работы, которые можно загрузить вручную или через AI-агента.</p>
+  </div>
+</div>
+
+<section class="mt-8">
+  <h2 class="mb-3 text-lg font-semibold">Мои матрицы</h2>
+  {{template "empty-state" dict "Title" "Пока нет ни одной матрицы" "Text" "Матрицы появятся здесь, когда вы выберете шаблон из библиотеки."}}
+</section>
+{{end}}
