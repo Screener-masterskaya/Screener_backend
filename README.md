@@ -41,6 +41,43 @@ docker compose ps
 {"status":"ok"}
 ```
 
+## Веб-интерфейс
+
+UI рендерится на сервере: `html/template` + [HTMX](https://htmx.org) + [Tailwind CSS](https://tailwindcss.com),
+без JS-сборки и npm. Код — в `internal/web`, шаблоны и статика встроены в бинарник через `embed`.
+
+- [http://localhost:8080/](http://localhost:8080/) — главная;
+- [http://localhost:8080/ui-kit](http://localhost:8080/ui-kit) — витрина общих компонентов.
+
+```text
+internal/web/
+  templates/layout.html      общий каркас: шапка, навигация, подвал
+  templates/components.html  компоненты: page-header, badge, field, empty-state, error-state, loading
+  templates/pages/*.html     страницы: каждая заполняет блок content
+  tailwind.css               исходник стилей и классы .card, .btn, .table, .badge, .input
+  static/app.css             собранный CSS (генерируется, коммитится)
+  static/htmx.min.js         HTMX 2.0.11
+```
+
+### Новая страница
+
+1. Создайте `internal/web/templates/pages/<name>.html` с блоком `{{define "content"}}…{{end}}`.
+   Собирайте разметку из компонентов и классов витрины `/ui-kit`, а не из своих стилей.
+2. Добавьте обработчик и маршрут в `internal/web/web.go`: `h.render(w, r, http.StatusOK, "<name>", "Заголовок", data)`.
+3. Если страница нужна в меню, добавьте её в `navigation`.
+4. Пересоберите CSS, если использовали новые классы Tailwind.
+
+### Сборка CSS
+
+`app.css` содержит только классы, найденные в шаблонах. После правки шаблонов или `tailwind.css`:
+
+```bash
+make css
+```
+
+Команда один раз скачивает Tailwind standalone CLI в `bin/`, проверяет его по sha256 из релиза
+и собирает `internal/web/static/app.css`. Готовый файл коммитится вместе с изменениями шаблонов.
+
 ## Настройки
 
 Настройки задаются в `.env`. Пример находится в `.env.example`.
