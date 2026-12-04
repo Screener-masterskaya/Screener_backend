@@ -53,7 +53,11 @@ func run() int {
 		return 1
 	}
 
-	app := app.NewApp(cfg, log, pool, httpMetrics)
+	app, err := app.NewApp(cfg, log, pool, httpMetrics)
+	if err != nil {
+		log.Error("failed to initialize application", slog.Any("error", err))
+		return 1
+	}
 
 	// Сервер метрик работает на собственном адресе (METRICS_ADDR), отдельном
 	// от публичного порта API. Он останавливается graceful вместе с приложением.

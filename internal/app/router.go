@@ -10,6 +10,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
+	"github.com/Screener-masterskaya/Screener_backend/internal/web"
 )
 
 // Probe paths. Health routes must be registered with these constants so that
@@ -19,15 +20,15 @@ const (
 	readyzPath  = "/readyz"
 )
 
-// newRouter собирает корневой HTTP-обработчик с базовыми middleware
-// и версионированными маршрутами API.
+// newRouter собирает корневой HTTP-обработчик с базовыми middleware,
+// страницами UI и версионированными маршрутами API.
 // httpMetrics инструментирует все запросы; передайте nil, чтобы отключить
 // инструментацию.
 //
 // Эндпоинт метрик намеренно НЕ смонтирован здесь: он обслуживается на
 // отдельном адресе (METRICS_ADDR), чтобы не быть доступным на публичном
 // порту API.
-func newRouter(log *slog.Logger, healthHandler *health.Handler, httpMetrics *metrics.HTTP) http.Handler {
+func newRouter(log *slog.Logger, healthHandler *health.Handler, webHandler *web.Handler, httpMetrics *metrics.HTTP) http.Handler {
 	router := chi.NewRouter()
 
 	// Order matters: the access log needs the request ID, and both the access log
@@ -41,6 +42,8 @@ func newRouter(log *slog.Logger, healthHandler *health.Handler, httpMetrics *met
 
 	router.Get(healthzPath, healthHandler.Liveness)
 	router.Get(readyzPath, healthHandler.Readiness)
+
+	webHandler.Routes(router)
 
 	router.Route("/api/v1", func(r chi.Router) {
 		r.Get("/", okHandler)

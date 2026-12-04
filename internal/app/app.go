@@ -11,10 +11,15 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
+	"github.com/Screener-masterskaya/Screener_backend/internal/web"
 )
 
 // readinessTimeout bounds each dependency check in /readyz.
 const readinessTimeout = 2 * time.Second
+
+// envProduction is the APP_ENV value of the production deployment.
+// Developer tools such as the UI component showcase are disabled there.
+const envProduction = "production"
 
 // App wires together configuration, structured logging, and the HTTP server lifecycle.
 type App struct {
@@ -27,9 +32,16 @@ type App struct {
 // NewApp инициализирует экземпляр App и настраивает HTTP-сервер с таймаутами из cfg.
 // db проверяется в /readyz. httpMetrics инструментирует все запросы API;
 // передайте nil, чтобы отключить инструментацию.
-func NewApp(cfg *config.Config, log *slog.Logger, db health.Pinger, httpMetrics *metrics.HTTP) *App {
+// Ошибка возвращается, если не разбираются шаблоны UI.
+func NewApp(cfg *config.Config, log *slog.Logger, db health.Pinger, httpMetrics *metrics.HTTP) (*App, error) {
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
-	handler := newRouter(log, healthHandler, httpMetrics)
+
+	webHandler, err := web.New(log, web.Options{UIKit: cfg.AppEnv != envProduction})
+	if err != nil {
+		return nil, fmt.Errorf("init web UI: %w", err)
+	}
+
+	handler := newRouter(log, healthHandler, webHandler, httpMetrics)
 
 	srv := &http.Server{
 		Addr:         cfg.Address,
@@ -46,7 +58,7 @@ func NewApp(cfg *config.Config, log *slog.Logger, db health.Pinger, httpMetrics 
 		log:    log,
 		server: srv,
 		health: healthHandler,
-	}
+	}, nil
 }
 
 // Run starts the HTTP server and blocks until a fatal server error occurs or ctx is canceled.

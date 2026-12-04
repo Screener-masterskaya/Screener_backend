@@ -13,6 +13,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
+	"github.com/Screener-masterskaya/Screener_backend/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,13 +23,18 @@ type okPinger struct{}
 
 func (okPinger) Ping(context.Context) error { return nil }
 
-func testRouter() http.Handler {
+func testRouter(t *testing.T) http.Handler {
+	t.Helper()
+
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return newRouter(logger, health.New(logger, time.Second), nil)
+	webHandler, err := web.New(logger, web.Options{UIKit: true})
+	require.NoError(t, err)
+
+	return newRouter(logger, health.New(logger, time.Second), webHandler, nil)
 }
 
 func TestRouterHealthRoutes(t *testing.T) {
-	handler := testRouter()
+	handler := testRouter(t)
 
 	for _, path := range []string{healthzPath, readyzPath} {
 		t.Run(path, func(t *testing.T) {
@@ -40,8 +46,32 @@ func TestRouterHealthRoutes(t *testing.T) {
 	}
 }
 
+func TestRouterServesUI(t *testing.T) {
+	handler := testRouter(t)
+
+	tests := []struct {
+		path        string
+		contentType string
+	}{
+		{path: "/", contentType: "text/html; charset=utf-8"},
+		{path: "/static/app.css", contentType: "text/css; charset=utf-8"},
+		// UI routes must not take over the API.
+		{path: "/api/v1/", contentType: "application/json; charset=utf-8"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, tt.contentType, rec.Header().Get("Content-Type"))
+		})
+	}
+}
+
 func TestRouterAPIv1Root(t *testing.T) {
-	handler := testRouter()
+	handler := testRouter(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/", nil)
 	rec := httptest.NewRecorder()
@@ -58,7 +88,7 @@ func TestRouterAPIv1Root(t *testing.T) {
 }
 
 func TestRouterMetricsNotExposedOnAPIPort(t *testing.T) {
-	handler := testRouter()
+	handler := testRouter(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	rec := httptest.NewRecorder()
@@ -68,6 +98,31 @@ func TestRouterMetricsNotExposedOnAPIPort(t *testing.T) {
 	// Эндпоинт Prometheus обслуживается только на выделенном сервере
 	// METRICS_ADDR и не должен быть доступен через публичный API-роутер.
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestNewAppUIKitDependsOnEnv(t *testing.T) {
+	tests := []struct {
+		appEnv   string
+		wantCode int
+	}{
+		{appEnv: "development", wantCode: http.StatusOK},
+		{appEnv: "staging", wantCode: http.StatusOK},
+		{appEnv: envProduction, wantCode: http.StatusNotFound},
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	for _, tt := range tests {
+		t.Run(tt.appEnv, func(t *testing.T) {
+			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil)
+			require.NoError(t, err)
+
+			rec := httptest.NewRecorder()
+			application.server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui-kit", nil))
+
+			assert.Equal(t, tt.wantCode, rec.Code)
+		})
+	}
 }
 
 func TestAppRunAndGracefulShutdown(t *testing.T) {
@@ -90,7 +145,8 @@ func TestAppRunAndGracefulShutdown(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	application := NewApp(cfg, logger, okPinger{}, nil)
+	application, err := NewApp(cfg, logger, okPinger{}, nil)
+	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
