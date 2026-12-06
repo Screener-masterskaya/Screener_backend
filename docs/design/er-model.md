@@ -49,6 +49,7 @@ erDiagram
 erDiagram
     UserMatrix ||..o{ Assessment : "контекст оценки"
     MatrixVersion ||..o{ Assessment : "исходная редакция"
+    Assessment |o..o{ Assessment : "имеет исправления"
     Assessment ||..o{ AssessmentItem : "включает ответы"
     LevelRequirement ||..o{ AssessmentItem : "исходный критерий"
     UserMatrix ||..o{ GrowthPlan : "задаёт цель"
@@ -56,6 +57,10 @@ erDiagram
     LevelRequirement ||..o{ GrowthPlanItem : "развивается через действие"
     Evidence }o..o{ GrowthPlanItem : "подтверждает выполнение"
 ```
+
+По [правилам #23](evidence-assessment-lifecycle.md) исправление создаётся как новый черновик. Домен фиксирует ссылку на действующую отправленную оценку того же трека, версии, типа и периода. До отправки исправления действует прежний снимок. После отправки он остаётся в истории, а следующая правка ссылается на новую оценку.
+
+Диаграмма учитывает и отменённые черновики. У одной оценки может быть не более одного отправленного исправления. При отправке домен блокирует предшественника и проверяет, что он ещё действует. PostgreSQL исключает конкурирующие отправки частичным уникальным индексом на `supersedes_assessment_id` с условием `WHERE status = 'submitted' AND supersedes_assessment_id IS NOT NULL`. Отмена черновика позволяет создать новое исправление.
 
 `AssessmentItem` сохраняет формулировку, которую видел человек, и ссылку на исходное требование. `override_id` и `override_revision` сохраняются как исторические значения без FK на удаляемую правку. Домен увеличивает ревизию при изменении и выдаёт новый UUID при повторном создании правки. Домен фиксирует критерий до выставления балла и запрещает изменение завершённого снимка. Старый результат доступен в истории. После изменения критерия для использования балла в текущей готовности требуется пересмотр (#23, #24). Расчёт готовности при отсутствии применимых требований относится к #24.
 
@@ -114,7 +119,7 @@ erDiagram
     ApiToken |o..o{ AuditLog : "участвует в операции"
 ```
 
-Матрица из XLSX после валидации создаётся в состоянии черновика. Для пакетного импорта фактов запрос идентифицируется `Idempotency-Key`, отдельный факт — `external_id` в контексте источника и пользователя. Подтверждение предложения `EvidenceMatch` создаёт соответствующие связи с навыком или требованием. Для навыка уникальна пара «факт + навык». Для требования сохраняется отдельное подтверждение каждой редакции критерия в треке.
+Матрица из XLSX после валидации создаётся в состоянии черновика. Для пакетного импорта фактов запрос идентифицируется `Idempotency-Key`, отдельный факт — обязательным для каждого элемента `external_id` вида `<source>:<id>`. У одного пользователя повторный импорт того же ID возвращает `duplicate` независимо от периода и ключа запроса. Подтверждение предложения `EvidenceMatch` создаёт соответствующие связи с навыком или требованием. Для навыка уникальна пара «факт + навык». Для требования сохраняется отдельное подтверждение каждой редакции критерия в треке.
 
 При ручной привязке `match_id` пуст. При подтверждении предложения домен сверяет факт, трек, требование и редакцию с предложением. Для требования трек обязателен. Домен проверяет владельца факта и трека и отклоняет устаревшее предложение. Подтверждение и изменение личной правки блокируют строку трека в транзакции до проверки текущего критерия и записи результата.
 
@@ -191,9 +196,9 @@ UNIQUE NULLS NOT DISTINCT (
 | `MatrixFork` | `child_matrix_id` уникален, `parent_matrix_id`, `parent_version_id`. Домен фиксирует происхождение при создании дочерней матрицы. |
 | `UserMatrix` | `user_id`, `matrix_version_id`, `current_level_id`, `target_level_id`, `status`. У пользователя может быть несколько треков. |
 | `PersonalOverride` | `matrix_version_id`, `user_matrix_id`, `requirement_id`, `description`, `revision`. БД обеспечивает `UNIQUE (user_matrix_id, requirement_id)`. Одна действующая правка на пару «трек + исходное требование». Требование принадлежит версии трека. |
-| `Assessment` | `user_matrix_id`, `matrix_version_id`, `created_by`, `type`, `period_from`, `period_to`, `status`, `submitted_at`. Типы `self/manager/peer/confirmed`, в MVP доступна самооценка. |
+| `Assessment` | `user_matrix_id`, `matrix_version_id`, `created_by`, `type`, `period_from`, `period_to`, `status`, `submitted_at`, `supersedes_assessment_id` (необязательный FK на `Assessment.id`). Типы `self/manager/peer/confirmed`, в MVP доступна самооценка. |
 | `AssessmentItem` | `matrix_version_id`, `assessment_id`, `requirement_id`, `criterion_text`, `override_id`, `override_revision`, `score`, `status`, `comment`, `na_reason`. Пара «оценка + требование» уникальна. Для N/A обязательна причина. |
-| `Evidence` | `user_id`, `created_by`, `title`, `description`, `fact_type_id`, `period_from`, `period_to`, `source`, `source_url`, `external_id`, `import_job_id`, `status`, временные метки. Для внешнего факта предлагается уникальность `(user_id, source, external_id)` при заданном `external_id`. |
+| `Evidence` | `user_id`, `created_by`, `title`, `description`, `fact_type_id`, `period_from`, `period_to`, `source`, `source_url`, `external_id`, `import_job_id`, `status`, временные метки. PostgreSQL обеспечивает уникальность `(user_id, external_id)` частичным индексом `WHERE external_id IS NOT NULL`. Источник уже включён в `external_id`. |
 | `EvidenceSkillLink` | PK `evidence_id + skill_id`. |
 | `EvidenceRequirementLink` | PK `id` (UUID), `evidence_id`, `matrix_version_id`, `user_matrix_id`, `requirement_id`, `criterion_text`, `override_id`, `override_revision`, необязательный уникальный FK `match_id`, `confirmed_by`, `confirmed_at`. |
 | `EvidenceMatch` | `evidence_id`, `skill_id`, `requirement_id`, `user_matrix_id`, `confidence`, `reason`, `created_by`. Предлагается требовать хотя бы одну цель. При указании требования фиксируется контекст критерия, использованный при сопоставлении. |
