@@ -60,3 +60,11 @@ migrate-create:
 
 test-migrations:
 	sh scripts/test-migrations.sh
+
+.PHONY: seed seed-check
+
+seed-check:
+	go run ./cmd/seed --check
+
+seed:
+	docker compose run --rm -T --build seed

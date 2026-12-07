@@ -1,0 +1,22 @@
+[
+  {"key":"engineering-core","name":"Engineering Core"},
+  {"key":"architecture","name":"Architecture"},
+  {"key":"backend","name":"Backend"},
+  {"key":"frontend","name":"Frontend"},
+  {"key":"databases","name":"Databases"},
+  {"key":"infrastructure","name":"Infrastructure"},
+  {"key":"devops","name":"DevOps"},
+  {"key":"sre","name":"SRE"},
+  {"key":"testing","name":"Testing"},
+  {"key":"quality","name":"Quality"},
+  {"key":"security","name":"Security"},
+  {"key":"observability","name":"Observability"},
+  {"key":"data","name":"Data"},
+  {"key":"analytics","name":"Analytics"},
+  {"key":"product","name":"Product"},
+  {"key":"delivery","name":"Delivery"},
+  {"key":"communication","name":"Communication"},
+  {"key":"leadership","name":"Leadership"},
+  {"key":"mentoring","name":"Mentoring"},
+  {"key":"engineering-culture","name":"Engineering Culture"}
+]

@@ -8,6 +8,7 @@ RUN go mod download
 
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /screener ./cmd/screener
+RUN CGO_ENABLED=0 go build -trimpath -o /seed ./cmd/seed
 
 # Сборка Goose с поддержкой PostgreSQL
 FROM golang:1.27.4-alpine3.24 AS migration-build
@@ -36,6 +37,7 @@ RUN apk add --no-cache ca-certificates \
     && adduser -S appuser -G appgroup
 
 COPY --from=build /screener ./screener
+COPY --from=build /seed ./seed
 
 USER appuser:appgroup
 

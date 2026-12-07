@@ -1,0 +1,22 @@
+[
+  {"key":"version-control","name":"Version control","category":"engineering-core"},
+  {"key":"code-review","name":"Code review","category":"engineering-core","signals":[{"key":"review-comments-explained","name":"Review comments explained"},{"key":"regression-risk-identified","name":"Regression risk identified"},{"key":"follow-up-verified","name":"Follow-up verified"}]},
+  {"key":"software-design-principles","name":"Software design principles","category":"engineering-core"},
+  {"key":"debugging","name":"Debugging","category":"engineering-core"},
+  {"key":"technical-documentation","name":"Technical documentation","category":"engineering-core"},
+  {"key":"dependency-management","name":"Dependency management","category":"engineering-core"},
+  {"key":"build-automation","name":"Build automation","category":"engineering-core"},
+  {"key":"reproducible-builds","name":"Reproducible builds","category":"engineering-core"},
+  {"key":"work-decomposition","name":"Work decomposition","category":"delivery"},
+  {"key":"delivery-estimation","name":"Delivery estimation","category":"delivery"},
+  {"key":"release-planning","name":"Release planning","category":"delivery"},
+  {"key":"stakeholder-communication","name":"Stakeholder communication","category":"communication"},
+  {"key":"technical-writing","name":"Technical writing","category":"communication"},
+  {"key":"facilitation","name":"Facilitation","category":"communication"},
+  {"key":"technical-leadership","name":"Technical leadership","category":"leadership"},
+  {"key":"decision-making","name":"Decision making","category":"leadership"},
+  {"key":"mentoring","name":"Mentoring","category":"mentoring","signals":[{"key":"mentoring-goals-defined","name":"Mentoring goals defined"},{"key":"progress-discussed","name":"Progress discussed"},{"key":"feedback-recorded","name":"Feedback recorded"}]},
+  {"key":"feedback-delivery","name":"Feedback delivery","category":"mentoring"},
+  {"key":"knowledge-sharing","name":"Knowledge sharing","category":"engineering-culture"},
+  {"key":"continuous-improvement","name":"Continuous improvement","category":"engineering-culture"}
+]
