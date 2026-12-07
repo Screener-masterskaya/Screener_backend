@@ -67,10 +67,11 @@ CREATE TABLE evidence_signals (
      id uuid PRIMARY KEY DEFAULT uuidv7(),
      skill_id uuid NOT NULL,
      description text NOT NULL,
-     CONSTRAINT evidence_signals_skill_description_unique UNIQUE (skill_id, description),
      CONSTRAINT evidence_signals_skill_id_fkey FOREIGN KEY (skill_id) REFERENCES skills(id) ON DELETE RESTRICT
 );
 
+CREATE UNIQUE INDEX evidence_signals_skill_description_unique
+    ON evidence_signals (skill_id, md5(description));
 
 
 

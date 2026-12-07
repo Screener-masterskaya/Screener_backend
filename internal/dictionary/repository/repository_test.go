@@ -163,11 +163,16 @@ func TestFactTypeStorage(t *testing.T) {
 }
 
 func TestEvidenceSignalStorage(t *testing.T) {
-	repo := repository.New(prepareTestDatabase(t))
+	pool := prepareTestDatabase(t)
+	repo := repository.New(pool)
 	category := createCategory(t, repo)
 	skill, err := repo.CreateSkill(t.Context(), skillParams(category.ID))
 	require.NoError(t, err)
-	params := model.CreateEvidenceSignalParams{SkillID: skill.ID, Description: "Оптимизирует запросы"}
+	var description string
+	require.NoError(t, pool.QueryRow(t.Context(),
+		"SELECT string_agg(md5(n::text), '') FROM generate_series(1, 200) AS n",
+	).Scan(&description))
+	params := model.CreateEvidenceSignalParams{SkillID: skill.ID, Description: description}
 	first, err := repo.CreateEvidenceSignal(t.Context(), params)
 	require.NoError(t, err)
 	second, err := repo.CreateEvidenceSignal(t.Context(), model.CreateEvidenceSignalParams{
@@ -186,6 +191,14 @@ func TestEvidenceSignalStorage(t *testing.T) {
 
 	_, err = repo.CreateEvidenceSignal(t.Context(), params)
 	require.ErrorIs(t, err, model.ErrEvidenceSignalAlreadyExists)
+	otherSkillParams := skillParams(category.ID)
+	otherSkillParams.Key, otherSkillParams.Name = "mysql", "MySQL"
+	otherSkill, err := repo.CreateSkill(t.Context(), otherSkillParams)
+	require.NoError(t, err)
+	_, err = repo.CreateEvidenceSignal(t.Context(), model.CreateEvidenceSignalParams{
+		SkillID: otherSkill.ID, Description: description,
+	})
+	require.NoError(t, err)
 	_, err = repo.GetEvidenceSignalByID(t.Context(), uuid.New())
 	require.ErrorIs(t, err, model.ErrEvidenceSignalNotFound)
 	params.SkillID = uuid.New()
