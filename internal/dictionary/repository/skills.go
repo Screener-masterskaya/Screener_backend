@@ -24,8 +24,15 @@ func (r *Repository) CreateSkill(ctx context.Context, params model.CreateSkillPa
 	skill := model.Skill{
 		Key: params.Key, Name: params.Name, Description: params.Description,
 		CategoryID: params.CategoryID, Scope: params.Scope,
-		OwnerUserID: params.OwnerUserID, OwnerOrganizationID: params.OwnerOrganizationID,
 		Active: params.Active,
+	}
+	if params.OwnerUserID != nil {
+		ownerID := *params.OwnerUserID
+		skill.OwnerUserID = &ownerID
+	}
+	if params.OwnerOrganizationID != nil {
+		ownerID := *params.OwnerOrganizationID
+		skill.OwnerOrganizationID = &ownerID
 	}
 	err := r.pool.QueryRow(ctx, query, params.Key, params.Name, params.Description, params.CategoryID,
 		params.Scope, params.OwnerUserID, params.OwnerOrganizationID, params.Active,
