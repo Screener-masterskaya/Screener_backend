@@ -4,6 +4,7 @@ CREATE TABLE skill_categories (
      id uuid PRIMARY KEY DEFAULT uuidv7(),
      key text NOT NULL,
      name text NOT NULL,
+     CONSTRAINT skill_categories_key_kebab CHECK (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
      CONSTRAINT skill_categories_key_unique UNIQUE (key),
      CONSTRAINT skill_categories_name_unique UNIQUE (name)
 );
@@ -12,6 +13,7 @@ CREATE TABLE fact_types (
        id uuid PRIMARY KEY DEFAULT uuidv7(),
        key text NOT NULL,
        name text NOT NULL,
+       CONSTRAINT fact_types_key_kebab CHECK (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
        CONSTRAINT fact_types_key_unique UNIQUE (key)
 );
 
@@ -27,6 +29,7 @@ CREATE TABLE skills (
        active boolean NOT NULL,
        created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       CONSTRAINT skills_key_kebab CHECK (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
        CONSTRAINT skills_scope_check CHECK (scope IN ('system', 'organization', 'personal')),
        CONSTRAINT skills_scope_owner_check CHECK (
            (scope = 'system' AND owner_user_id IS NULL AND owner_organization_id IS NULL)

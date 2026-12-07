@@ -50,6 +50,8 @@ func mapDatabaseError(err error) error {
 		case "evidence_signals_skill_id_fkey":
 			return model.ErrSkillNotFound
 		}
+	case pgerrcode.CheckViolation: // Нарушение проверки
+		return model.ErrInvalidArgument
 	}
 	return err
 }
