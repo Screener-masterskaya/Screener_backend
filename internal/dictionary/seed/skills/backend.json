@@ -58,5 +58,12 @@
   {"key":"distributed-tracing","name":"Distributed tracing","category":"observability"},
   {"key":"service-metrics","name":"Service metrics","category":"observability"},
   {"key":"correlation-ids","name":"Correlation ids","category":"observability"},
-  {"key":"health-endpoints","name":"Health endpoints","category":"observability"}
+  {"key":"health-endpoints","name":"Health endpoints","category":"observability"},
+  {"key":"backend-programming","name":"Backend programming","category":"backend"},
+  {"key":"transactions-and-migrations","name":"Transactions and migrations","category":"databases"},
+  {"key":"automated-testing","name":"Automated testing","category":"testing"},
+  {"key":"observability","name":"Observability","category":"observability"},
+  {"key":"performance-engineering","name":"Performance engineering","category":"backend"},
+  {"key":"integration-reliability","name":"Integration reliability","category":"architecture"},
+  {"key":"application-security","name":"Application security","category":"security"}
 ]
