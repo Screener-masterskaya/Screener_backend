@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
+	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
 	"github.com/stretchr/testify/assert"
@@ -30,7 +31,7 @@ func testRouter(t *testing.T) http.Handler {
 	webHandler, err := web.New(logger, web.Options{UIKit: true})
 	require.NoError(t, err)
 
-	return newRouter(logger, health.New(logger, time.Second), webHandler, nil)
+	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil)
 }
 
 func TestRouterHealthRoutes(t *testing.T) {
@@ -87,6 +88,39 @@ func TestRouterAPIv1Root(t *testing.T) {
 	assert.Equal(t, "ok", body["status"])
 }
 
+// emptyDictionaryService отдаёт пустые страницы: тест проверяет только маршрутизацию.
+type emptyDictionaryService struct{}
+
+func (emptyDictionaryService) ListSkills(context.Context, model.ListSkillsParams) (model.SkillPage, error) {
+	return model.SkillPage{Items: []model.Skill{}}, nil
+}
+
+func (emptyDictionaryService) ListSkillCategories(context.Context, model.ListSkillCategoriesParams) (model.SkillCategoryPage, error) {
+	return model.SkillCategoryPage{Items: []model.SkillCategory{}}, nil
+}
+
+func (emptyDictionaryService) ListFactTypes(context.Context, model.ListFactTypesParams) (model.FactTypePage, error) {
+	return model.FactTypePage{Items: []model.FactType{}}, nil
+}
+
+func TestRouterServesDictionaryAPI(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	webHandler, err := web.New(logger, web.Options{UIKit: true})
+	require.NoError(t, err)
+
+	handler := newRouter(logger, health.New(logger, time.Second), webHandler, nil, emptyDictionaryService{})
+
+	for _, path := range []string{"/api/v1/skills", "/api/v1/skill-categories", "/api/v1/fact-types"} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"))
+		})
+	}
+}
+
 func TestRouterMetricsNotExposedOnAPIPort(t *testing.T) {
 	handler := testRouter(t)
 
@@ -114,7 +148,7 @@ func TestNewAppUIKitDependsOnEnv(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.appEnv, func(t *testing.T) {
-			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil)
+			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil, nil)
 			require.NoError(t, err)
 
 			rec := httptest.NewRecorder()
@@ -145,7 +179,7 @@ func TestAppRunAndGracefulShutdown(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	application, err := NewApp(cfg, logger, okPinger{}, nil)
+	application, err := NewApp(cfg, logger, okPinger{}, nil, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())

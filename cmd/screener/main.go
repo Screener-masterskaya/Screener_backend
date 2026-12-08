@@ -10,6 +10,8 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/app"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
+	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/repository"
+	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/service"
 	"github.com/Screener-masterskaya/Screener_backend/internal/logger"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/postgres"
@@ -53,7 +55,7 @@ func run() int {
 		return 1
 	}
 
-	app, err := app.NewApp(cfg, log, pool, httpMetrics)
+	app, err := app.NewApp(cfg, log, pool, httpMetrics, service.New(repository.New(pool)))
 	if err != nil {
 		log.Error("failed to initialize application", slog.Any("error", err))
 		return 1
