@@ -29,7 +29,7 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      migrate:
+      seed:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
@@ -55,6 +55,18 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - app-network
+
+  seed:
+    build:
+      context: .
+    env_file:
+      - .env
+    command: ["./seed"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     networks:
       - app-network
 
