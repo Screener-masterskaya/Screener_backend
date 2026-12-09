@@ -91,6 +91,7 @@ CREATE TABLE matrix_skills (
     CONSTRAINT matrix_skills_weight_range CHECK (weight >= 0 AND weight <= 1),
     -- Один навык не больше одного раза в версии (lifecycle, § 4)
     CONSTRAINT matrix_skills_version_skill_unique UNIQUE (matrix_version_id, skill_id),
+    CONSTRAINT matrix_skills_version_position_unique UNIQUE (matrix_version_id, position),
     CONSTRAINT matrix_skills_version_id_unique UNIQUE (matrix_version_id, id),
     CONSTRAINT matrix_skills_matrix_version_id_fkey FOREIGN KEY (matrix_version_id) REFERENCES matrix_versions (id) ON DELETE RESTRICT,
     CONSTRAINT matrix_skills_skill_id_fkey FOREIGN KEY (skill_id) REFERENCES skills (id) ON DELETE RESTRICT,

@@ -59,7 +59,8 @@ func startDatabase(t *testing.T) *pgxpool.Pool {
 func insertSystemSkills(t *testing.T, pool *pgxpool.Pool, keys ...string) {
 	t.Helper()
 
-	_, err := pool.Exec(t.Context(), `INSERT INTO skill_categories (key, name) VALUES ('databases', 'Databases')`)
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO skill_categories (key, name) VALUES ('databases', 'Databases') ON CONFLICT (key) DO NOTHING`)
 	require.NoError(t, err)
 	for _, k := range keys {
 		_, err := pool.Exec(t.Context(), `
@@ -213,6 +214,18 @@ func TestPostgresStore(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown-skill")
 		assert.Empty(t, versions(t, pool, "good"), "matrices published earlier in the run are rolled back")
+	})
+
+	t.Run("two skills cannot share a position in one version", func(t *testing.T) {
+		insertSystemSkills(t, pool, "extra-skill")
+		published := versions(t, pool, "lib")[1]
+
+		_, err := pool.Exec(ctx, `
+			INSERT INTO matrix_skills (matrix_version_id, skill_id, group_id, position)
+			SELECT $1, (SELECT id FROM skills WHERE key = 'extra-skill'),
+			       (SELECT id FROM competency_groups WHERE matrix_version_id = $1 LIMIT 1), 1`, published.ID)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "matrix_skills_version_position_unique")
 	})
 
 	t.Run("archived matrix is not republished", func(t *testing.T) {
