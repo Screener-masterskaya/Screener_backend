@@ -43,31 +43,42 @@ func TestLoadEmbeddedTemplates(t *testing.T) {
 	assert.NotEmpty(t, matrices)
 }
 
-func TestBackendMatrix(t *testing.T) {
-	m := findMatrix(t, "backend")
+// The library criterion of #34: at least two matrices.
+func TestLibraryHasAtLeastTwoMatrices(t *testing.T) {
+	matrices, err := Load()
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, len(matrices), 2)
+}
 
-	// Content criteria of #39: 15 skills x 4 levels, one requirement per cell.
-	assert.Equal(t, 1, m.Version)
-	assert.Equal(t, []string{"e1", "e2", "e3", "e4"}, levelKeys(m))
-	assert.Len(t, m.Skills, 15)
-	assert.Len(t, m.Groups, 5)
+func TestTemplateContent(t *testing.T) {
+	// Content criteria: 15 skills x 4 levels, one requirement per cell (#39 for Backend).
+	for _, key := range []string{"backend", "qa"} {
+		t.Run(key, func(t *testing.T) {
+			m := findMatrix(t, key)
 
-	total := 0
-	for _, s := range m.Skills {
-		for _, l := range m.Levels {
-			reqs := s.Requirements[l.Key]
-			require.Len(t, reqs, 1, "skill %s, level %s", s.SkillKey, l.Key)
-			total += len(reqs)
+			assert.Equal(t, 1, m.Version)
+			assert.Equal(t, []string{"e1", "e2", "e3", "e4"}, levelKeys(m))
+			assert.Len(t, m.Skills, 15)
+			assert.Len(t, m.Groups, 5)
 
-			// Defaults from README.md until weights and flags are agreed.
-			assert.Equal(t, Requirement{Description: reqs[0].Description, Weight: 1, Required: true, Critical: false}, reqs[0])
-		}
-		assert.Equal(t, 1.0, s.Weight, s.SkillKey)
-	}
-	assert.Equal(t, 60, total)
+			total := 0
+			for _, s := range m.Skills {
+				for _, l := range m.Levels {
+					reqs := s.Requirements[l.Key]
+					require.Len(t, reqs, 1, "skill %s, level %s", s.SkillKey, l.Key)
+					total += len(reqs)
 
-	for _, g := range m.Groups {
-		assert.Equal(t, 1.0, g.Weight, g.Key)
+					// Defaults from README.md until weights and flags are agreed.
+					assert.Equal(t, Requirement{Description: reqs[0].Description, Weight: 1, Required: true, Critical: false}, reqs[0])
+				}
+				assert.Equal(t, 1.0, s.Weight, s.SkillKey)
+			}
+			assert.Equal(t, 60, total)
+
+			for _, g := range m.Groups {
+				assert.Equal(t, 1.0, g.Weight, g.Key)
+			}
+		})
 	}
 }
 
