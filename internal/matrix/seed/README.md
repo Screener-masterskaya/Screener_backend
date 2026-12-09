@@ -3,11 +3,10 @@
 Системные матрицы для библиотеки (#34, ТЗ п. 6 и 10). Контент матрицы Backend согласован в #39
 (`docs/design/backend-matrix-content.md`), здесь он лежит в формате для загрузки.
 
-При сверке со справочником (#51) шесть ключей заменены на уже существующие в нём, тексты
-требований те же: `http-api-design` -> `rest-api-design`, `async-processing` -> `message-queues`,
-`sql-data-modeling` -> `data-modeling`, `caching` -> `caching-strategies`,
-`incident-response` -> `incident-management`, `ci-cd` -> `continuous-delivery`.
-Остальные семь навыков добавлены в справочник.
+Ключи навыков сверены со справочником (#51): шесть ключей документа #39 заменены на уже
+существующие в справочнике (`rest-api-design`, `message-queues`, `data-modeling`,
+`caching-strategies`, `incident-management`, `continuous-delivery`), остальные семь добавлены
+в справочник. Документ #39 и `backend.json` используют одни и те же ключи.
 
 Все матрицы из этой папки системные: `scope = system`, владельца нет, `visibility = public`.
 Версия из файла загружается сразу в статусе `published`, без publish API.
