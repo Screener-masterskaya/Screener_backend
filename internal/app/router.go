@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
@@ -24,11 +25,19 @@ const (
 // страницами UI и версионированными маршрутами API.
 // httpMetrics инструментирует все запросы; передайте nil, чтобы отключить
 // инструментацию.
+// dictionaryService обслуживает /api/v1/skills, /api/v1/skill-categories и
+// /api/v1/fact-types; nil не регистрирует эти маршруты.
 //
 // Эндпоинт метрик намеренно НЕ смонтирован здесь: он обслуживается на
 // отдельном адресе (METRICS_ADDR), чтобы не быть доступным на публичном
 // порту API.
-func newRouter(log *slog.Logger, healthHandler *health.Handler, webHandler *web.Handler, httpMetrics *metrics.HTTP) http.Handler {
+func newRouter(
+	log *slog.Logger,
+	healthHandler *health.Handler,
+	webHandler *web.Handler,
+	httpMetrics *metrics.HTTP,
+	dictionaryService api.DictionaryService,
+) http.Handler {
 	router := chi.NewRouter()
 
 	// Order matters: the access log needs the request ID, and both the access log
@@ -48,6 +57,10 @@ func newRouter(log *slog.Logger, healthHandler *health.Handler, webHandler *web.
 	router.Route("/api/v1", func(r chi.Router) {
 		r.Get("/", okHandler)
 	})
+
+	if dictionaryService != nil {
+		api.New(dictionaryService, log).Register(router)
+	}
 	return router
 }
 

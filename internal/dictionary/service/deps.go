@@ -80,4 +80,17 @@ type Repository interface {
 	// Существование навыка проверяет сервис, активность не ограничивает чтение
 	// При отсутствии сигналов возвращается пустой список без ошибки
 	ListEvidenceSignalsBySkillID(ctx context.Context, skillID uuid.UUID) ([]model.EvidenceSignal, error)
+
+	// ListSkills возвращает страницу системных навыков по курсору и фильтрам
+	// Порядок стабильный: created_at DESC, id DESC; Limit задаёт размер страницы
+	// В MVP выборка всегда ограничена scope = 'system'
+	ListSkills(ctx context.Context, params model.ListSkillsParams) (model.SkillPage, error)
+
+	// ListSkillCategories возвращает страницу категорий по курсору и поиску
+	// Порядок стабильный: key ASC, id ASC
+	ListSkillCategories(ctx context.Context, params model.ListSkillCategoriesParams) (model.SkillCategoryPage, error)
+
+	// ListFactTypes возвращает страницу типов фактов по курсору и поиску
+	// Порядок стабильный: key ASC, id ASC
+	ListFactTypes(ctx context.Context, params model.ListFactTypesParams) (model.FactTypePage, error)
 }

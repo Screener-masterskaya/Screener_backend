@@ -21,11 +21,14 @@ var (
 
 // repositoryStub возвращает заданные данные и ошибки без обращения к БД
 type repositoryStub struct {
-	skill       model.Skill
-	signals     []model.EvidenceSignal
-	categoryErr error
-	readErr     error
-	writeErr    error
+	skill        model.Skill
+	signals      []model.EvidenceSignal
+	skillPage    model.SkillPage
+	categoryPage model.SkillCategoryPage
+	factTypePage model.FactTypePage
+	categoryErr  error
+	readErr      error
+	writeErr     error
 }
 
 func (r repositoryStub) CreateSkill(context.Context, model.CreateSkillParams) (model.Skill, error) {
@@ -78,6 +81,18 @@ func (r repositoryStub) GetEvidenceSignalByID(_ context.Context, id uuid.UUID) (
 
 func (r repositoryStub) ListEvidenceSignalsBySkillID(context.Context, uuid.UUID) ([]model.EvidenceSignal, error) {
 	return r.signals, r.readErr
+}
+
+func (r repositoryStub) ListSkills(context.Context, model.ListSkillsParams) (model.SkillPage, error) {
+	return r.skillPage, r.readErr
+}
+
+func (r repositoryStub) ListSkillCategories(context.Context, model.ListSkillCategoriesParams) (model.SkillCategoryPage, error) {
+	return r.categoryPage, r.readErr
+}
+
+func (r repositoryStub) ListFactTypes(context.Context, model.ListFactTypesParams) (model.FactTypePage, error) {
+	return r.factTypePage, r.readErr
 }
 
 func validParams() model.CreateSkillParams {

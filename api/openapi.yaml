@@ -1,0 +1,439 @@
+openapi: 3.0.3
+info:
+  title: Screener API
+  version: 0.1.0
+  description: |
+    Публичный API Screener (`/api/v1`).
+
+    Контракт строится по правилам `docs/design/api-conventions.md`:
+    ошибки — RFC 9457 `application/problem+json`, списки — курсорная пагинация
+    `{items, next_cursor}`, поля и query-параметры — `snake_case`.
+
+    **MVP словарей.** В этой версии API отдаёт только записи `scope=system`.
+    Навыки `organization` и `personal` появятся после внедрения
+    аутентификации и авторизации: без токена нельзя определить владельца
+    и проверить доступ. Пока фильтр `scope=organization|personal` даёт
+    пустой список, а не раскрывает чужие записи.
+
+    Деактивированные навыки по умолчанию скрыты. Чтобы увидеть только их,
+    используется `active=false`, чтобы увидеть и активные, и неактивные —
+    `active=any`.
+servers:
+  - url: /
+tags:
+  - name: dictionaries
+    description: Справочники навыков, категорий и типов фактов
+paths:
+  /api/v1/skills:
+    get:
+      operationId: listSkills
+      summary: Список навыков
+      description: |
+        Возвращает страницу системных навыков. Сортировка стабильная:
+        `created_at DESC, id DESC`. Курсор привязан к набору фильтров:
+        при изменении фильтров старый курсор отклоняется с
+        `422 invalid_cursor`.
+      tags:
+        - dictionaries
+      parameters:
+        - $ref: '#/components/parameters/Category'
+        - $ref: '#/components/parameters/Scope'
+        - $ref: '#/components/parameters/Active'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница навыков
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillList'
+              example:
+                items:
+                  - id: 0193a1f0-6f4e-7c2a-9b31-2e6d0b8f4c13
+                    key: system-design
+                    name: System Design
+                    description: Проектирование сервисов и их взаимодействия
+                    category_id: 0193a1e0-1b3d-7f10-8a22-4c5d6e7f8a9b
+                    scope: system
+                    owner_user_id: null
+                    owner_organization_id: null
+                    active: true
+                    created_at: '2026-09-12T08:03:55Z'
+                    updated_at: '2026-09-12T08:03:55Z'
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/skill-categories:
+    get:
+      operationId: listSkillCategories
+      summary: Список категорий навыков
+      description: |
+        Возвращает страницу категорий. Сортировка стабильная: `key ASC, id ASC`.
+        Категории не деактивируются: `active` у них нет.
+      tags:
+        - dictionaries
+      parameters:
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница категорий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillCategoryList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/fact-types:
+    get:
+      operationId: listFactTypes
+      summary: Список типов фактов
+      description: |
+        Возвращает страницу типов фактов. Сортировка стабильная: `key ASC, id ASC`.
+        Типы фактов не деактивируются: `active` у них нет.
+      tags:
+        - dictionaries
+      parameters:
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница типов фактов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FactTypeList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+
+components:
+  parameters:
+    Category:
+      name: category
+      in: query
+      required: false
+      description: ID категории, к которой относится навык
+      schema:
+        type: string
+        format: uuid
+        x-go-type: googleuuid.UUID
+        x-go-type-import:
+          path: github.com/google/uuid
+          name: googleuuid
+    Scope:
+      name: scope
+      in: query
+      required: false
+      description: |
+        Область навыка. В MVP доступны только `system`; другие значения
+        возвращают пустой список до появления авторизации.
+      schema:
+        $ref: '#/components/schemas/SkillScope'
+    Active:
+      name: active
+      in: query
+      required: false
+      description: |
+        `true` (по умолчанию) — только активные, `false` — только
+        деактивированные, `any` — все записи.
+      schema:
+        type: string
+        enum:
+          - 'true'
+          - 'false'
+          - any
+        default: 'true'
+    Search:
+      name: search
+      in: query
+      required: false
+      description: |
+        Поиск без учёта регистра по `name` и `key` (подстрока).
+        Пробелы по краям обрезаются.
+      schema:
+        type: string
+        maxLength: 200
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: |
+        Размер страницы, по умолчанию 50. Значения больше 200 урезаются
+        до 200; значение меньше 1 отклоняется с `422 validation_failed`.
+      schema:
+        type: integer
+        minimum: 1
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: |
+        Непрозрачный курсор из `next_cursor` предыдущей страницы.
+        Клиент не разбирает его. Испорченный курсор или курсор от другого
+        набора фильтров отклоняется с `422 invalid_cursor`.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: 'Запрос не разбирается: неверный тип query-параметра'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/bad-request
+            title: Bad request
+            status: 400
+            code: bad_request
+            request_id: 7f3c2a9e-1b4d-4c8e-9a51-2e6d0b8f4c13
+            detail: 'invalid value for query parameter "limit"'
+    Unprocessable:
+      description: |
+        Значения параметров недопустимы (`validation_failed`) или курсор
+        испорчен либо не подходит к фильтрам (`invalid_cursor`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/validation-failed
+            title: Request validation failed
+            status: 422
+            code: validation_failed
+            request_id: 7f3c2a9e-1b4d-4c8e-9a51-2e6d0b8f4c13
+            errors:
+              - field: limit
+                code: invalid_value
+                message: limit must be between 1 and 200
+    Internal:
+      description: Внутренняя ошибка; подробности только в логах по `request_id`
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: /problems/internal
+            title: Internal server error
+            status: 500
+            code: internal
+            request_id: 7f3c2a9e-1b4d-4c8e-9a51-2e6d0b8f4c13
+  schemas:
+    SkillScope:
+      type: string
+      enum:
+        - system
+        - organization
+        - personal
+    Skill:
+      type: object
+      description: |
+        Навык словаря. В MVP API возвращает только `scope=system`, поэтому
+        поля владельца всегда `null`.
+      required:
+        - id
+        - key
+        - name
+        - description
+        - category_id
+        - scope
+        - owner_user_id
+        - owner_organization_id
+        - active
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        key:
+          type: string
+          description: Постоянный ключ в kebab-case
+          example: system-design
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        category_id:
+          type: string
+          format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        scope:
+          $ref: '#/components/schemas/SkillScope'
+        owner_user_id:
+          type: string
+          format: uuid
+          nullable: true
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        owner_organization_id:
+          type: string
+          format: uuid
+          nullable: true
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    SkillList:
+      type: object
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Skill'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Курсор следующей страницы или `null` на последней
+    SkillCategory:
+      type: object
+      required:
+        - id
+        - key
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        key:
+          type: string
+          example: databases
+        name:
+          type: string
+    SkillCategoryList:
+      type: object
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillCategory'
+        next_cursor:
+          type: string
+          nullable: true
+    FactType:
+      type: object
+      required:
+        - id
+        - key
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        key:
+          type: string
+          example: code-review
+        name:
+          type: string
+    FactTypeList:
+      type: object
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FactType'
+        next_cursor:
+          type: string
+          nullable: true
+    FieldError:
+      type: object
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+          description: Путь к полю запроса, например `limit` или `items[2].fact_type`
+        code:
+          type: string
+          description: Машинный код ошибки поля
+          example: invalid_value
+        message:
+          type: string
+          description: Человекочитаемое пояснение
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details с расширениями API
+      required:
+        - type
+        - title
+        - status
+        - code
+        - request_id
+      properties:
+        type:
+          type: string
+          description: URI типа проблемы, `/problems/` + `code` в kebab-case
+          example: /problems/validation-failed
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+          nullable: true
+        instance:
+          type: string
+          nullable: true
+        code:
+          type: string
+          description: Стабильный машинный код
+        request_id:
+          type: string
+          description: Совпадает с заголовком X-Request-ID
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
