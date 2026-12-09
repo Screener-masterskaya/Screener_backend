@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/google/uuid"
 
+	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
 )
 
@@ -12,18 +13,21 @@ import (
 // а api/openapi.yaml описывает контракт. Явный маппинг не даёт этим слоям
 // протечь друг в друга: изменение JSON-поля не трогает бизнес-модель,
 // а изменение модели не ломает контракт незаметно.
+//
+// Типы gen.* сгенерированы из api/openapi.yaml, поэтому именно они,
+// а не доменные структуры, сериализуются в ответ.
 
-func toSkillResponse(skill model.Skill) Skill {
-	return Skill{
-		ID:          skill.ID,
+func toAPISkill(skill model.Skill) gen.Skill {
+	return gen.Skill{
+		Id:          skill.ID,
 		Key:         skill.Key,
 		Name:        skill.Name,
 		Description: nullableString(skill.Description),
-		CategoryID:  skill.CategoryID,
-		Scope:       SkillScope(skill.Scope),
+		CategoryId:  skill.CategoryID,
+		Scope:       gen.SkillScope(skill.Scope),
 		// Копируем указатели, чтобы HTTP-ответ не ссылался на память доменной модели.
-		OwnerUserID:         copyUUIDPointer(skill.OwnerUserID),
-		OwnerOrganizationID: copyUUIDPointer(skill.OwnerOrganizationID),
+		OwnerUserId:         copyUUIDPointer(skill.OwnerUserID),
+		OwnerOrganizationId: copyUUIDPointer(skill.OwnerOrganizationID),
 		Active:              skill.Active,
 		// В API все времена — UTC, как требует api-conventions.md.
 		CreatedAt: skill.CreatedAt.UTC(),
@@ -31,17 +35,17 @@ func toSkillResponse(skill model.Skill) Skill {
 	}
 }
 
-func toSkillCategoryResponse(category model.SkillCategory) SkillCategory {
-	return SkillCategory{
-		ID:   category.ID,
+func toAPISkillCategory(category model.SkillCategory) gen.SkillCategory {
+	return gen.SkillCategory{
+		Id:   category.ID,
 		Key:  category.Key,
 		Name: category.Name,
 	}
 }
 
-func toFactTypeResponse(factType model.FactType) FactType {
-	return FactType{
-		ID:   factType.ID,
+func toAPIFactType(factType model.FactType) gen.FactType {
+	return gen.FactType{
+		Id:   factType.ID,
 		Key:  factType.Key,
 		Name: factType.Name,
 	}

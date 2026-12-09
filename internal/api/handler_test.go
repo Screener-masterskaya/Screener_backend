@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
+	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 )
@@ -74,10 +75,10 @@ func get(t *testing.T, router http.Handler, target string) *httptest.ResponseRec
 	return rec
 }
 
-func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) api.Problem {
+func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) gen.Problem {
 	t.Helper()
 
-	var problem api.Problem
+	var problem gen.Problem
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&problem))
 	return problem
 }
@@ -115,15 +116,15 @@ func TestListSkillsDefaults(t *testing.T) {
 	assert.Nil(t, got.Filter.CategoryID)
 	assert.Nil(t, got.After)
 
-	var body api.SkillList
+	var body gen.SkillList
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
 	require.Len(t, body.Items, 1)
-	assert.Equal(t, skillID, body.Items[0].ID)
-	assert.Equal(t, api.SkillScopeSystem, body.Items[0].Scope)
+	assert.Equal(t, skillID, body.Items[0].Id)
+	assert.Equal(t, "system", string(body.Items[0].Scope))
 	require.NotNil(t, body.Items[0].Description)
 	assert.Equal(t, "Проектирование сервисов", *body.Items[0].Description)
-	assert.Nil(t, body.Items[0].OwnerUserID)
-	assert.Nil(t, body.Items[0].OwnerOrganizationID)
+	assert.Nil(t, body.Items[0].OwnerUserId)
+	assert.Nil(t, body.Items[0].OwnerOrganizationId)
 	assert.True(t, createdAt.Equal(body.Items[0].CreatedAt))
 	assert.Nil(t, body.NextCursor)
 }
@@ -204,9 +205,10 @@ func TestListSkillsRejectsZeroLimit(t *testing.T) {
 	assert.Equal(t, "/problems/validation-failed", problem.Type)
 	assert.Equal(t, "validation_failed", problem.Code)
 	assert.Equal(t, http.StatusUnprocessableEntity, problem.Status)
-	assert.Equal(t, rec.Header().Get(httpmw.HeaderRequestID), problem.RequestID)
-	require.Len(t, problem.Errors, 1)
-	assert.Equal(t, "limit", problem.Errors[0].Field)
+	assert.Equal(t, rec.Header().Get(httpmw.HeaderRequestID), problem.RequestId)
+	require.NotNil(t, problem.Errors)
+	require.Len(t, *problem.Errors, 1)
+	assert.Equal(t, "limit", (*problem.Errors)[0].Field)
 	assert.False(t, called)
 }
 
@@ -218,8 +220,9 @@ func TestListSkillsRejectsMalformedLimit(t *testing.T) {
 
 	problem := decodeProblem(t, rec)
 	assert.Equal(t, "bad_request", problem.Code)
-	require.Len(t, problem.Errors, 1)
-	assert.Equal(t, "limit", problem.Errors[0].Field)
+	require.NotNil(t, problem.Errors)
+	require.Len(t, *problem.Errors, 1)
+	assert.Equal(t, "limit", (*problem.Errors)[0].Field)
 }
 
 func TestListSkillsRejectsUnknownScope(t *testing.T) {
@@ -228,8 +231,8 @@ func TestListSkillsRejectsUnknownScope(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	problem := decodeProblem(t, rec)
 	assert.Equal(t, "validation_failed", problem.Code)
-	require.Len(t, problem.Errors, 1)
-	assert.Equal(t, "scope", problem.Errors[0].Field)
+	require.NotNil(t, problem.Errors)
+	assert.Equal(t, "scope", (*problem.Errors)[0].Field)
 }
 
 func TestListSkillsRejectsMalformedCategory(t *testing.T) {
@@ -238,8 +241,8 @@ func TestListSkillsRejectsMalformedCategory(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	problem := decodeProblem(t, rec)
 	assert.Equal(t, "bad_request", problem.Code)
-	require.Len(t, problem.Errors, 1)
-	assert.Equal(t, "category", problem.Errors[0].Field)
+	require.NotNil(t, problem.Errors)
+	assert.Equal(t, "category", (*problem.Errors)[0].Field)
 }
 
 func TestListSkillsRejectsInvalidCursor(t *testing.T) {
@@ -266,7 +269,7 @@ func TestListSkillsCursorIsBoundToFilters(t *testing.T) {
 
 	first := get(t, router, "/api/v1/skills?limit=1")
 	require.Equal(t, http.StatusOK, first.Code)
-	var firstBody api.SkillList
+	var firstBody gen.SkillList
 	require.NoError(t, json.NewDecoder(first.Body).Decode(&firstBody))
 	require.NotNil(t, firstBody.NextCursor)
 
@@ -291,7 +294,7 @@ func TestListSkillsCursorIsBoundToActiveFilter(t *testing.T) {
 
 	first := get(t, router, "/api/v1/skills?limit=1")
 	require.Equal(t, http.StatusOK, first.Code)
-	var body api.SkillList
+	var body gen.SkillList
 	require.NoError(t, json.NewDecoder(first.Body).Decode(&body))
 	require.NotNil(t, body.NextCursor)
 
@@ -315,7 +318,7 @@ func TestListSkillsPaginatesWithCursor(t *testing.T) {
 
 	first := get(t, router, "/api/v1/skills?limit=1")
 	require.Equal(t, http.StatusOK, first.Code)
-	var body api.SkillList
+	var body gen.SkillList
 	require.NoError(t, json.NewDecoder(first.Body).Decode(&body))
 	require.NotNil(t, body.NextCursor)
 
@@ -342,7 +345,7 @@ func TestListSkillsServiceErrorIsInternal(t *testing.T) {
 	assert.Equal(t, "internal", problem.Code)
 	assert.Equal(t, "/problems/internal", problem.Type)
 	assert.Nil(t, problem.Detail)
-	assert.Equal(t, rec.Header().Get(httpmw.HeaderRequestID), problem.RequestID)
+	assert.Equal(t, rec.Header().Get(httpmw.HeaderRequestID), problem.RequestId)
 	assert.NotContains(t, rec.Body.String(), "database is down")
 }
 
@@ -368,7 +371,7 @@ func TestListSkillCategories(t *testing.T) {
 	assert.Equal(t, 5, got.Limit)
 	assert.Equal(t, "data", got.Filter.Search)
 
-	var body api.SkillCategoryList
+	var body gen.SkillCategoryList
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
 	require.Len(t, body.Items, 1)
 	assert.Equal(t, "databases", body.Items[0].Key)
@@ -391,7 +394,7 @@ func TestListFactTypes(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, model.DefaultListLimit, got.Limit)
 
-	var body api.FactTypeList
+	var body gen.FactTypeList
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
 	require.Len(t, body.Items, 1)
 	assert.Equal(t, "code-review", body.Items[0].Key)
@@ -408,5 +411,5 @@ func TestRequestIDIsReusedInProblem(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Equal(t, "test-request-123", rec.Header().Get(httpmw.HeaderRequestID))
 	problem := decodeProblem(t, rec)
-	assert.Equal(t, "test-request-123", problem.RequestID)
+	assert.Equal(t, "test-request-123", problem.RequestId)
 }

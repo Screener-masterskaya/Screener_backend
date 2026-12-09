@@ -132,6 +132,10 @@ components:
       schema:
         type: string
         format: uuid
+        x-go-type: googleuuid.UUID
+        x-go-type-import:
+          path: github.com/google/uuid
+          name: googleuuid
     Scope:
       name: scope
       in: query
@@ -258,6 +262,10 @@ components:
         id:
           type: string
           format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
         key:
           type: string
           description: Постоянный ключ в kebab-case
@@ -270,16 +278,28 @@ components:
         category_id:
           type: string
           format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
         scope:
           $ref: '#/components/schemas/SkillScope'
         owner_user_id:
           type: string
           format: uuid
           nullable: true
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
         owner_organization_id:
           type: string
           format: uuid
           nullable: true
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
         active:
           type: boolean
         created_at:
@@ -312,6 +332,10 @@ components:
         id:
           type: string
           format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
         key:
           type: string
           example: databases
@@ -340,6 +364,10 @@ components:
         id:
           type: string
           format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
         key:
           type: string
           example: code-review

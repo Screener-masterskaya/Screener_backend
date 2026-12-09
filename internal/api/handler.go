@@ -3,11 +3,7 @@ package api
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
-	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,14 +11,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
-	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
-)
-
-const (
-	skillsPath          = "/api/v1/skills"
-	skillCategoriesPath = "/api/v1/skill-categories"
-	factTypesPath       = "/api/v1/fact-types"
 )
 
 // DictionaryService описывает чтение словарей, необходимое HTTP-слою.
@@ -38,122 +28,174 @@ type Handler struct {
 	log     *slog.Logger
 }
 
+// Handler реализует сгенерированный StrictServerInterface.
+// Строка ниже превращает несовпадение сигнатур в ошибку компиляции.
+var _ gen.StrictServerInterface = (*Handler)(nil)
+
 // New создаёт обработчик словарей. log может быть nil.
 func New(service DictionaryService, log *slog.Logger) *Handler {
 	return &Handler{service: service, log: log}
 }
 
 // Register монтирует маршруты словарей в переданный роутер.
+// Сгенерированные пути уже содержат префикс /api/v1.
 func (h *Handler) Register(r chi.Router) {
-	r.Get(skillsPath, h.listSkills)
-	r.Get(skillCategoriesPath, h.listSkillCategories)
-	r.Get(factTypesPath, h.listFactTypes)
+	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  h.handleRequestError,
+		ResponseErrorHandlerFunc: h.handleResponseError,
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(jsonCharset)
+		gen.HandlerWithOptions(strict, gen.ChiServerOptions{
+			BaseRouter:       r,
+			ErrorHandlerFunc: h.handleRequestError,
+		})
+	})
 }
 
-// listSkills возвращает страницу системных навыков.
-func (h *Handler) listSkills(w http.ResponseWriter, r *http.Request) {
-	params, filter, problem := h.parseSkillsParams(r)
-	if problem != nil {
-		writeProblem(w, r, problem)
-		return
-	}
-
-	page, err := h.service.ListSkills(r.Context(), params)
+// ListSkills возвращает страницу системных навыков.
+func (h *Handler) ListSkills(ctx context.Context, request gen.ListSkillsRequestObject) (gen.ListSkillsResponseObject, error) {
+	params, filter, err := h.skillListParams(request.Params)
 	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
+		return nil, err
 	}
 
-	items := make([]Skill, 0, len(page.Items))
+	page, err := h.service.ListSkills(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]gen.Skill, 0, len(page.Items))
 	for _, skill := range page.Items {
-		items = append(items, toSkillResponse(skill))
+		items = append(items, toAPISkill(skill))
 	}
 
-	response := SkillList{Items: items}
+	var nextCursor *string
 	if page.NextCursor != nil {
-		response.NextCursor = encodePageCursor(
-			filter,
+		cursor := encodeCursor(filter,
 			page.NextCursor.CreatedAt.UTC().Format(time.RFC3339Nano),
 			page.NextCursor.ID,
 		)
+		nextCursor = &cursor
 	}
-	writeJSON(w, http.StatusOK, response)
+
+	return gen.ListSkills200JSONResponse{Items: items, NextCursor: nextCursor}, nil
 }
 
-// listSkillCategories возвращает страницу категорий навыков.
-func (h *Handler) listSkillCategories(w http.ResponseWriter, r *http.Request) {
-	params, filter, problem := h.parseSkillCategoryParams(r)
-	if problem != nil {
-		writeProblem(w, r, problem)
-		return
-	}
-
-	page, err := h.service.ListSkillCategories(r.Context(), params)
+// ListSkillCategories возвращает страницу категорий навыков.
+func (h *Handler) ListSkillCategories(ctx context.Context, request gen.ListSkillCategoriesRequestObject) (gen.ListSkillCategoriesResponseObject, error) {
+	params, filter, err := h.skillCategoryListParams(request.Params)
 	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
+		return nil, err
 	}
 
-	items := make([]SkillCategory, 0, len(page.Items))
+	page, err := h.service.ListSkillCategories(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]gen.SkillCategory, 0, len(page.Items))
 	for _, category := range page.Items {
-		items = append(items, toSkillCategoryResponse(category))
+		items = append(items, toAPISkillCategory(category))
 	}
 
-	response := SkillCategoryList{Items: items}
+	var nextCursor *string
 	if page.NextCursor != nil {
-		response.NextCursor = encodePageCursor(filter, page.NextCursor.Key, page.NextCursor.ID)
+		cursor := encodeCursor(filter, page.NextCursor.Key, page.NextCursor.ID)
+		nextCursor = &cursor
 	}
-	writeJSON(w, http.StatusOK, response)
+
+	return gen.ListSkillCategories200JSONResponse{Items: items, NextCursor: nextCursor}, nil
 }
 
-// listFactTypes возвращает страницу типов фактов.
-func (h *Handler) listFactTypes(w http.ResponseWriter, r *http.Request) {
-	params, filter, problem := h.parseFactTypeParams(r)
-	if problem != nil {
-		writeProblem(w, r, problem)
-		return
-	}
-
-	page, err := h.service.ListFactTypes(r.Context(), params)
+// ListFactTypes возвращает страницу типов фактов.
+func (h *Handler) ListFactTypes(ctx context.Context, request gen.ListFactTypesRequestObject) (gen.ListFactTypesResponseObject, error) {
+	params, filter, err := h.factTypeListParams(request.Params)
 	if err != nil {
-		h.writeServiceError(w, r, err)
-		return
+		return nil, err
 	}
 
-	items := make([]FactType, 0, len(page.Items))
+	page, err := h.service.ListFactTypes(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]gen.FactType, 0, len(page.Items))
 	for _, factType := range page.Items {
-		items = append(items, toFactTypeResponse(factType))
+		items = append(items, toAPIFactType(factType))
 	}
 
-	response := FactTypeList{Items: items}
+	var nextCursor *string
 	if page.NextCursor != nil {
-		response.NextCursor = encodePageCursor(filter, page.NextCursor.Key, page.NextCursor.ID)
+		cursor := encodeCursor(filter, page.NextCursor.Key, page.NextCursor.ID)
+		nextCursor = &cursor
 	}
-	writeJSON(w, http.StatusOK, response)
+
+	return gen.ListFactTypes200JSONResponse{Items: items, NextCursor: nextCursor}, nil
 }
 
-func (h *Handler) parseSkillsParams(r *http.Request) (model.ListSkillsParams, string, *problemError) {
-	query := r.URL.Query()
+func (h *Handler) skillListParams(p gen.ListSkillsParams) (model.ListSkillsParams, string, error) {
+	limit, err := listLimit(p.Limit)
+	if err != nil {
+		return model.ListSkillsParams{}, "", err
+	}
 
-	limit, problem := parseListLimit(query.Get("limit"))
-	if problem != nil {
-		return model.ListSkillsParams{}, "", problem
+	search := ""
+	if p.Search != nil {
+		search = strings.TrimSpace(string(*p.Search))
 	}
-	search, problem := parseSearch(query.Get("search"))
-	if problem != nil {
-		return model.ListSkillsParams{}, "", problem
+	if utf8.RuneCountInString(search) > model.MaxSearchLength {
+		return model.ListSkillsParams{}, "", validationError(
+			"search", "invalid_value",
+			"search must be at most 200 characters",
+		)
 	}
-	active, activeMode, problem := parseActiveFilter(query.Get("active"))
-	if problem != nil {
-		return model.ListSkillsParams{}, "", problem
+
+	activeMode := "true"
+	active := boolPointer(true)
+	if p.Active != nil {
+		switch *p.Active {
+		case gen.ListSkillsParamsActiveTrue:
+			active = boolPointer(true)
+			activeMode = "true"
+		case gen.ListSkillsParamsActiveFalse:
+			active = boolPointer(false)
+			activeMode = "false"
+		case gen.ListSkillsParamsActiveAny:
+			active = nil
+			activeMode = "any"
+		default:
+			return model.ListSkillsParams{}, "", validationError(
+				"active", "invalid_value",
+				"active must be one of: true, false, any",
+			)
+		}
 	}
-	scope, problem := parseScopeFilter(query.Get("scope"))
-	if problem != nil {
-		return model.ListSkillsParams{}, "", problem
+
+	var scope model.Scope
+	if p.Scope != nil {
+		scope = model.Scope(*p.Scope)
+		switch scope {
+		case model.ScopeSystem, model.ScopeOrganization, model.ScopePersonal:
+		default:
+			return model.ListSkillsParams{}, "", validationError(
+				"scope", "invalid_value",
+				"scope must be one of: system, organization, personal",
+			)
+		}
 	}
-	categoryID, problem := parseCategoryFilter(query.Get("category"))
-	if problem != nil {
-		return model.ListSkillsParams{}, "", problem
+
+	var categoryID *uuid.UUID
+	if p.Category != nil {
+		id := *p.Category
+		if id == uuid.Nil {
+			return model.ListSkillsParams{}, "", validationError(
+				"category", "invalid_value",
+				"category must be a non-zero UUID",
+			)
+		}
+		categoryID = &id
 	}
 
 	filter := filterFingerprint(
@@ -164,9 +206,12 @@ func (h *Handler) parseSkillsParams(r *http.Request) (model.ListSkillsParams, st
 		strings.ToLower(search),
 	)
 
-	after, problem := parseSkillsCursor(query.Get("cursor"), filter)
-	if problem != nil {
-		return model.ListSkillsParams{}, "", problem
+	var after *model.SkillCursor
+	if p.Cursor != nil && *p.Cursor != "" {
+		after, err = decodeSkillCursor(*p.Cursor, filter)
+		if err != nil {
+			return model.ListSkillsParams{}, "", invalidCursorError()
+		}
 	}
 
 	return model.ListSkillsParams{
@@ -181,23 +226,32 @@ func (h *Handler) parseSkillsParams(r *http.Request) (model.ListSkillsParams, st
 	}, filter, nil
 }
 
-func (h *Handler) parseSkillCategoryParams(r *http.Request) (model.ListSkillCategoriesParams, string, *problemError) {
-	query := r.URL.Query()
-
-	limit, problem := parseListLimit(query.Get("limit"))
-	if problem != nil {
-		return model.ListSkillCategoriesParams{}, "", problem
+func (h *Handler) skillCategoryListParams(p gen.ListSkillCategoriesParams) (model.ListSkillCategoriesParams, string, error) {
+	limit, err := listLimit(p.Limit)
+	if err != nil {
+		return model.ListSkillCategoriesParams{}, "", err
 	}
-	search, problem := parseSearch(query.Get("search"))
-	if problem != nil {
-		return model.ListSkillCategoriesParams{}, "", problem
+
+	search := ""
+	if p.Search != nil {
+		search = strings.TrimSpace(string(*p.Search))
+	}
+	if utf8.RuneCountInString(search) > model.MaxSearchLength {
+		return model.ListSkillCategoriesParams{}, "", validationError(
+			"search", "invalid_value",
+			"search must be at most 200 characters",
+		)
 	}
 
 	filter := filterFingerprint("skill-categories", strings.ToLower(search))
 
-	after, problem := parseSkillCategoryCursor(query.Get("cursor"), filter)
-	if problem != nil {
-		return model.ListSkillCategoriesParams{}, "", problem
+	var after *model.SkillCategoryCursor
+	if p.Cursor != nil && *p.Cursor != "" {
+		key, id, err := decodeCursor(*p.Cursor, filter)
+		if err != nil {
+			return model.ListSkillCategoriesParams{}, "", invalidCursorError()
+		}
+		after = &model.SkillCategoryCursor{Key: key, ID: id}
 	}
 
 	return model.ListSkillCategoriesParams{
@@ -207,23 +261,32 @@ func (h *Handler) parseSkillCategoryParams(r *http.Request) (model.ListSkillCate
 	}, filter, nil
 }
 
-func (h *Handler) parseFactTypeParams(r *http.Request) (model.ListFactTypesParams, string, *problemError) {
-	query := r.URL.Query()
-
-	limit, problem := parseListLimit(query.Get("limit"))
-	if problem != nil {
-		return model.ListFactTypesParams{}, "", problem
+func (h *Handler) factTypeListParams(p gen.ListFactTypesParams) (model.ListFactTypesParams, string, error) {
+	limit, err := listLimit(p.Limit)
+	if err != nil {
+		return model.ListFactTypesParams{}, "", err
 	}
-	search, problem := parseSearch(query.Get("search"))
-	if problem != nil {
-		return model.ListFactTypesParams{}, "", problem
+
+	search := ""
+	if p.Search != nil {
+		search = strings.TrimSpace(string(*p.Search))
+	}
+	if utf8.RuneCountInString(search) > model.MaxSearchLength {
+		return model.ListFactTypesParams{}, "", validationError(
+			"search", "invalid_value",
+			"search must be at most 200 characters",
+		)
 	}
 
 	filter := filterFingerprint("fact-types", strings.ToLower(search))
 
-	after, problem := parseFactTypeCursor(query.Get("cursor"), filter)
-	if problem != nil {
-		return model.ListFactTypesParams{}, "", problem
+	var after *model.FactTypeCursor
+	if p.Cursor != nil && *p.Cursor != "" {
+		key, id, err := decodeCursor(*p.Cursor, filter)
+		if err != nil {
+			return model.ListFactTypesParams{}, "", invalidCursorError()
+		}
+		after = &model.FactTypeCursor{Key: key, ID: id}
 	}
 
 	return model.ListFactTypesParams{
@@ -233,163 +296,20 @@ func (h *Handler) parseFactTypeParams(r *http.Request) (model.ListFactTypesParam
 	}, filter, nil
 }
 
-// parseListLimit применяет правила api-conventions.md: 50 по умолчанию,
-// значения больше 200 урезаются, значения меньше 1 отклоняются.
-func parseListLimit(raw string) (int, *problemError) {
-	if raw == "" {
+func listLimit(limit *gen.Limit) (int, error) {
+	if limit == nil {
 		return model.DefaultListLimit, nil
 	}
-
-	limit, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, invalidQueryParameter("limit", "limit must be an integer")
-	}
-	if limit < 1 {
+	if *limit < 1 {
 		return 0, validationError(
 			"limit", "invalid_value",
-			fmt.Sprintf("limit must be between 1 and %d", model.MaxListLimit),
+			"limit must be between 1 and 200",
 		)
 	}
-	if limit > model.MaxListLimit {
+	if *limit > model.MaxListLimit {
 		return model.MaxListLimit, nil
 	}
-	return limit, nil
-}
-
-// parseSearch обрезает пробелы и ограничивает длину поисковой строки.
-func parseSearch(raw string) (string, *problemError) {
-	search := strings.TrimSpace(raw)
-	if utf8.RuneCountInString(search) > model.MaxSearchLength {
-		return "", validationError(
-			"search", "invalid_value",
-			fmt.Sprintf("search must be at most %d characters", model.MaxSearchLength),
-		)
-	}
-	return search, nil
-}
-
-// parseActiveFilter разбирает active: true (по умолчанию), false или any.
-// Возвращает значение фильтра и канонический режим для отпечатка курсора.
-func parseActiveFilter(raw string) (*bool, string, *problemError) {
-	switch raw {
-	case "", "true":
-		return boolPointer(true), "true", nil
-	case "false":
-		return boolPointer(false), "false", nil
-	case "any":
-		return nil, "any", nil
-	default:
-		return nil, "", validationError(
-			"active", "invalid_value",
-			"active must be one of: true, false, any",
-		)
-	}
-}
-
-// parseScopeFilter проверяет scope и возвращает пустую область,
-// если фильтр не задан.
-func parseScopeFilter(raw string) (model.Scope, *problemError) {
-	scope := model.Scope(raw)
-	switch scope {
-	case "":
-		return "", nil
-	case model.ScopeSystem, model.ScopeOrganization, model.ScopePersonal:
-		return scope, nil
-	default:
-		return "", validationError(
-			"scope", "invalid_value",
-			"scope must be one of: system, organization, personal",
-		)
-	}
-}
-
-// parseCategoryFilter принимает UUID категории.
-func parseCategoryFilter(raw string) (*uuid.UUID, *problemError) {
-	if raw == "" {
-		return nil, nil
-	}
-
-	id, err := uuid.Parse(raw)
-	if err != nil {
-		return nil, invalidQueryParameter("category", "category must be a valid UUID")
-	}
-	if id == uuid.Nil {
-		return nil, validationError("category", "invalid_value", "category must be a non-zero UUID")
-	}
-	return &id, nil
-}
-
-func parseSkillsCursor(raw, filter string) (*model.SkillCursor, *problemError) {
-	if raw == "" {
-		return nil, nil
-	}
-
-	cursor, err := decodeSkillCursor(raw, filter)
-	if err != nil {
-		return nil, invalidCursorError()
-	}
-	return cursor, nil
-}
-
-func parseSkillCategoryCursor(raw, filter string) (*model.SkillCategoryCursor, *problemError) {
-	if raw == "" {
-		return nil, nil
-	}
-
-	key, id, err := decodeCursor(raw, filter)
-	if err != nil {
-		return nil, invalidCursorError()
-	}
-	return &model.SkillCategoryCursor{Key: key, ID: id}, nil
-}
-
-func parseFactTypeCursor(raw, filter string) (*model.FactTypeCursor, *problemError) {
-	if raw == "" {
-		return nil, nil
-	}
-
-	key, id, err := decodeCursor(raw, filter)
-	if err != nil {
-		return nil, invalidCursorError()
-	}
-	return &model.FactTypeCursor{Key: key, ID: id}, nil
-}
-
-// encodePageCursor кодирует курсор следующей страницы.
-func encodePageCursor(filter, key string, id uuid.UUID) *string {
-	cursor := encodeCursor(filter, key, id)
-	return &cursor
-}
-
-func (h *Handler) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, model.ErrInvalidArgument) {
-		writeProblem(w, r, &problemError{
-			status: http.StatusUnprocessableEntity,
-			code:   "validation_failed",
-			title:  "Request validation failed",
-			detail: "invalid query parameters",
-		})
-		return
-	}
-
-	h.logError(r, err)
-	writeProblem(w, r, &problemError{
-		status: http.StatusInternalServerError,
-		code:   "internal",
-		title:  "Internal server error",
-	})
-}
-
-func (h *Handler) logError(r *http.Request, err error) {
-	if h.log == nil {
-		return
-	}
-	h.log.ErrorContext(r.Context(), "api request failed",
-		"error", err,
-		"method", r.Method,
-		"path", r.URL.Path,
-		"request_id", httpmw.RequestIDFromContext(r.Context()),
-	)
+	return *limit, nil
 }
 
 func uuidString(id *uuid.UUID) string {

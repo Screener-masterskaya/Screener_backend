@@ -24,6 +24,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
+	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/repository"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/service"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
@@ -192,15 +193,15 @@ func get(t *testing.T, router http.Handler, target string) *httptest.ResponseRec
 	return rec
 }
 
-func decodeSkills(t *testing.T, rec *httptest.ResponseRecorder) api.SkillList {
+func decodeSkills(t *testing.T, rec *httptest.ResponseRecorder) gen.SkillList {
 	t.Helper()
 
-	var page api.SkillList
+	var page gen.SkillList
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
 	return page
 }
 
-func skillKeys(items []api.Skill) []string {
+func skillKeys(items []gen.Skill) []string {
 	keys := make([]string, 0, len(items))
 	for _, item := range items {
 		keys = append(keys, item.Key)
@@ -323,7 +324,7 @@ func TestSkillsCursorIsBoundToFilters(t *testing.T) {
 	rec := get(t, router, "/api/v1/skills?limit=1&search=postgres&cursor="+url.QueryEscape(*first.NextCursor))
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 
-	var problem api.Problem
+	var problem gen.Problem
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &problem))
 	assert.Equal(t, "invalid_cursor", problem.Code)
 }
@@ -334,7 +335,7 @@ func TestSkillCategoriesAndPagination(t *testing.T) {
 
 	all := get(t, router, "/api/v1/skill-categories")
 	require.Equal(t, http.StatusOK, all.Code)
-	var page api.SkillCategoryList
+	var page gen.SkillCategoryList
 	require.NoError(t, json.Unmarshal(all.Body.Bytes(), &page))
 	keys := make([]string, 0, len(page.Items))
 	for _, item := range page.Items {
@@ -344,7 +345,7 @@ func TestSkillCategoriesAndPagination(t *testing.T) {
 
 	search := get(t, router, "/api/v1/skill-categories?search=data")
 	require.Equal(t, http.StatusOK, search.Code)
-	var searched api.SkillCategoryList
+	var searched gen.SkillCategoryList
 	require.NoError(t, json.Unmarshal(search.Body.Bytes(), &searched))
 	require.Len(t, searched.Items, 1)
 	assert.Equal(t, "databases", searched.Items[0].Key)
@@ -361,7 +362,7 @@ func TestSkillCategoriesAndPagination(t *testing.T) {
 		rec := get(t, router, target)
 		require.Equal(t, http.StatusOK, rec.Code)
 
-		var body api.SkillCategoryList
+		var body gen.SkillCategoryList
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		require.Len(t, body.Items, 1)
 		paged = append(paged, body.Items[0].Key)
@@ -381,7 +382,7 @@ func TestFactTypesAndPagination(t *testing.T) {
 	rec := get(t, router, "/api/v1/fact-types")
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	var page api.FactTypeList
+	var page gen.FactTypeList
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
 	keys := make([]string, 0, len(page.Items))
 	for _, item := range page.Items {
@@ -391,7 +392,7 @@ func TestFactTypesAndPagination(t *testing.T) {
 
 	search := get(t, router, "/api/v1/fact-types?search=review")
 	require.Equal(t, http.StatusOK, search.Code)
-	var searched api.FactTypeList
+	var searched gen.FactTypeList
 	require.NoError(t, json.Unmarshal(search.Body.Bytes(), &searched))
 	require.Len(t, searched.Items, 1)
 	assert.Equal(t, "code-review", searched.Items[0].Key)
@@ -419,13 +420,13 @@ func TestDictionaryProblemResponses(t *testing.T) {
 			require.Equal(t, tc.status, rec.Code)
 			assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
 
-			var problem api.Problem
+			var problem gen.Problem
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &problem))
 			assert.Equal(t, tc.code, problem.Code)
 			assert.Equal(t, tc.problemURI, problem.Type)
 			assert.Equal(t, tc.status, problem.Status)
-			assert.Equal(t, rec.Header().Get(httpmw.HeaderRequestID), problem.RequestID)
-			assert.NotEmpty(t, problem.RequestID)
+			assert.Equal(t, rec.Header().Get(httpmw.HeaderRequestID), problem.RequestId)
+			assert.NotEmpty(t, problem.RequestId)
 		})
 	}
 }
