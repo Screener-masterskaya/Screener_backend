@@ -94,7 +94,7 @@ func TestApplyFailsOnMissingSkills(t *testing.T) {
 
 	require.Error(t, err)
 	// Sorted, so the message is stable and easy to compare with the dictionary.
-	assert.Contains(t, err.Error(), `matrix "backend": skills not found in the dictionary: alpha, zeta`)
+	assert.Contains(t, err.Error(), `matrix "backend": skills not found or inactive in the dictionary: alpha, zeta`)
 	assert.Empty(t, w.published, "nothing is published when skills are missing")
 }
 

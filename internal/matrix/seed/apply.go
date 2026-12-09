@@ -25,7 +25,8 @@ type Store interface {
 
 // Writer resolves dictionary skills and publishes template versions.
 type Writer interface {
-	// SystemSkillIDs returns IDs of system skills found by key; unknown keys are absent.
+	// SystemSkillIDs returns IDs of active system skills found by key;
+	// unknown and deactivated keys are absent.
 	SystemSkillIDs(ctx context.Context, keys []string) (map[string]uuid.UUID, error)
 	// Publish makes m.Version the published version of the matrix with ID MatrixID(m.Key).
 	// It returns false when that version already exists and nothing was changed.
@@ -61,7 +62,7 @@ func apply(ctx context.Context, store Store, matrices []Matrix) (Report, error) 
 				return fmt.Errorf("matrix %q: resolve skills: %w", m.Key, err)
 			}
 			if missing := missingKeys(keys, ids); len(missing) > 0 {
-				return fmt.Errorf("matrix %q: skills not found in the dictionary: %s", m.Key, strings.Join(missing, ", "))
+				return fmt.Errorf("matrix %q: skills not found or inactive in the dictionary: %s", m.Key, strings.Join(missing, ", "))
 			}
 
 			published, err := w.Publish(ctx, m, ids)

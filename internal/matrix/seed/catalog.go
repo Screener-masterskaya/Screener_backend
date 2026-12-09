@@ -7,7 +7,9 @@ package seed
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -324,6 +326,23 @@ func (raw rawMatrix) toMatrix() Matrix {
 	}
 
 	return m
+}
+
+// versionContentHash fingerprints what a published version consists of: levels,
+// groups, skills and requirements. Name and description are left out because they
+// may change without a new version (matrix-lifecycle.md, § 3). encoding/json sorts
+// map keys, so the hash does not depend on map iteration order.
+func versionContentHash(m Matrix) (string, error) {
+	data, err := json.Marshal(struct {
+		Levels []Level
+		Groups []Group
+		Skills []Skill
+	}{m.Levels, m.Groups, m.Skills})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func orDefault[T any](v *T, def T) T {

@@ -43,6 +43,52 @@ func TestLoadEmbeddedTemplates(t *testing.T) {
 	assert.NotEmpty(t, matrices)
 }
 
+// publishedVersions pins the content of every template version. A repeated seed skips
+// a version that already exists, so an edit without a new version would never reach
+// the database. When you change a template: bump its "version" and update the hash here.
+var publishedVersions = map[string]struct {
+	version int
+	hash    string
+}{
+	"backend": {1, "c50394a74cbc04337e1b8dd21bdd588891269139e999c868550fceadf5636951"},
+	"qa":      {1, "170c782af171ba675488a8d721dd448800decc8684c690a289d6d633dd46e312"},
+}
+
+func TestTemplateEditsBumpVersion(t *testing.T) {
+	matrices, err := Load()
+	require.NoError(t, err)
+
+	for _, m := range matrices {
+		t.Run(m.Key, func(t *testing.T) {
+			hash, err := versionContentHash(m)
+			require.NoError(t, err)
+
+			pinned, ok := publishedVersions[m.Key]
+			require.True(t, ok, "new template %q: add it to publishedVersions with version %d and hash %s", m.Key, m.Version, hash)
+			require.Equal(t, pinned.version, m.Version,
+				"template %q has a new version: set publishedVersions to version %d and hash %s", m.Key, m.Version, hash)
+			assert.Equal(t, pinned.hash, hash,
+				"template %q changed but its version is still %d: bump \"version\" in the file, then update publishedVersions", m.Key, m.Version)
+		})
+	}
+}
+
+func TestVersionContentHashIgnoresNameAndDescription(t *testing.T) {
+	m := mustParse(t, validTemplate)
+	before, err := versionContentHash(m)
+	require.NoError(t, err)
+
+	m.Name, m.Description = "Другое имя", "Другое описание"
+	same, err := versionContentHash(m)
+	require.NoError(t, err)
+	assert.Equal(t, before, same, "name and description may change without a new version")
+
+	m.Skills[0].Requirements["e1"][0].Description = "Другой текст"
+	changed, err := versionContentHash(m)
+	require.NoError(t, err)
+	assert.NotEqual(t, before, changed, "a requirement edit is a content change")
+}
+
 // The library criterion of #34: at least two matrices.
 func TestLibraryHasAtLeastTwoMatrices(t *testing.T) {
 	matrices, err := Load()

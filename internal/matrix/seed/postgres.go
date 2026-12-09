@@ -25,8 +25,10 @@ type postgresWriter struct {
 	tx pgx.Tx
 }
 
+// SystemSkillIDs finds only active skills: a new version must not link a deactivated
+// skill (matrix-lifecycle.md, § 4).
 func (w postgresWriter) SystemSkillIDs(ctx context.Context, keys []string) (map[string]uuid.UUID, error) {
-	rows, err := w.tx.Query(ctx, `SELECT key, id FROM skills WHERE scope = 'system' AND key = ANY($1)`, keys)
+	rows, err := w.tx.Query(ctx, `SELECT key, id FROM skills WHERE scope = 'system' AND active AND key = ANY($1)`, keys)
 	if err != nil {
 		return nil, err
 	}

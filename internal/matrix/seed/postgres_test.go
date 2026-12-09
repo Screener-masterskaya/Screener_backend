@@ -216,6 +216,22 @@ func TestPostgresStore(t *testing.T) {
 		assert.Empty(t, versions(t, pool, "good"), "matrices published earlier in the run are rolled back")
 	})
 
+	t.Run("deactivated skill is not linked to a new version", func(t *testing.T) {
+		_, err := pool.Exec(ctx, `UPDATE skills SET active = false WHERE key = 'caching'`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := pool.Exec(context.Background(), `UPDATE skills SET active = true WHERE key = 'caching'`)
+			assert.NoError(t, err)
+		})
+
+		v3 := v1
+		v3.Version = 3
+		_, err = apply(ctx, store, []Matrix{v3})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "skills not found or inactive in the dictionary: caching")
+		assert.Len(t, versions(t, pool, "lib"), 2, "nothing is published")
+	})
+
 	t.Run("two skills cannot share a position in one version", func(t *testing.T) {
 		insertSystemSkills(t, pool, "extra-skill")
 		published := versions(t, pool, "lib")[1]
