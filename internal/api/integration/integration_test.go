@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -413,6 +414,10 @@ func TestDictionaryProblemResponses(t *testing.T) {
 		{"malformed limit", "/api/v1/skills?limit=abc", http.StatusBadRequest, "bad_request", "/problems/bad-request"},
 		{"malformed cursor", "/api/v1/skills?cursor=not-a-cursor", http.StatusUnprocessableEntity, "invalid_cursor", "/problems/invalid-cursor"},
 		{"malformed category", "/api/v1/skills?category=not-a-uuid", http.StatusBadRequest, "bad_request", "/problems/bad-request"},
+		{"NUL search skills", "/api/v1/skills?search=%00", http.StatusUnprocessableEntity, "validation_failed", "/problems/validation-failed"},
+		{"invalid UTF-8 search skills", "/api/v1/skills?search=%FF", http.StatusUnprocessableEntity, "validation_failed", "/problems/validation-failed"},
+		{"NUL search categories", "/api/v1/skill-categories?search=%00", http.StatusUnprocessableEntity, "validation_failed", "/problems/validation-failed"},
+		{"invalid UTF-8 search fact types", "/api/v1/fact-types?search=%FF", http.StatusUnprocessableEntity, "validation_failed", "/problems/validation-failed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -429,6 +434,41 @@ func TestDictionaryProblemResponses(t *testing.T) {
 			assert.NotEmpty(t, problem.RequestId)
 		})
 	}
+}
+
+func TestCursorWithNULKeyIsRejected(t *testing.T) {
+	prepareIntegration(t)
+	router := newRouter(t)
+
+	first := get(t, router, "/api/v1/skill-categories?limit=1")
+	require.Equal(t, http.StatusOK, first.Code)
+
+	var page gen.SkillCategoryList
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &page))
+	require.NotNil(t, page.NextCursor)
+
+	cursor := cursorWithNULKey(t, *page.NextCursor)
+	second := get(t, router, "/api/v1/skill-categories?limit=1&cursor="+url.QueryEscape(cursor))
+
+	require.Equal(t, http.StatusUnprocessableEntity, second.Code)
+	var problem gen.Problem
+	require.NoError(t, json.Unmarshal(second.Body.Bytes(), &problem))
+	assert.Equal(t, "invalid_cursor", problem.Code)
+}
+
+func cursorWithNULKey(t *testing.T, cursor string) string {
+	t.Helper()
+
+	data, err := base64.RawURLEncoding.DecodeString(cursor)
+	require.NoError(t, err)
+
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(data, &payload))
+	payload["k"] = "databases\x00tail"
+
+	data, err = json.Marshal(payload)
+	require.NoError(t, err)
+	return base64.RawURLEncoding.EncodeToString(data)
 }
 
 func TestSkillsResponseShape(t *testing.T) {

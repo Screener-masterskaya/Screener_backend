@@ -141,15 +141,9 @@ func (h *Handler) skillListParams(p gen.ListSkillsParams) (model.ListSkillsParam
 		return model.ListSkillsParams{}, "", err
 	}
 
-	search := ""
-	if p.Search != nil {
-		search = strings.TrimSpace(string(*p.Search))
-	}
-	if utf8.RuneCountInString(search) > model.MaxSearchLength {
-		return model.ListSkillsParams{}, "", validationError(
-			"search", "invalid_value",
-			"search must be at most 200 characters",
-		)
+	search, err := parseSearch(p.Search)
+	if err != nil {
+		return model.ListSkillsParams{}, "", err
 	}
 
 	activeMode := "true"
@@ -232,15 +226,9 @@ func (h *Handler) skillCategoryListParams(p gen.ListSkillCategoriesParams) (mode
 		return model.ListSkillCategoriesParams{}, "", err
 	}
 
-	search := ""
-	if p.Search != nil {
-		search = strings.TrimSpace(string(*p.Search))
-	}
-	if utf8.RuneCountInString(search) > model.MaxSearchLength {
-		return model.ListSkillCategoriesParams{}, "", validationError(
-			"search", "invalid_value",
-			"search must be at most 200 characters",
-		)
+	search, err := parseSearch(p.Search)
+	if err != nil {
+		return model.ListSkillCategoriesParams{}, "", err
 	}
 
 	filter := filterFingerprint("skill-categories", strings.ToLower(search))
@@ -267,15 +255,9 @@ func (h *Handler) factTypeListParams(p gen.ListFactTypesParams) (model.ListFactT
 		return model.ListFactTypesParams{}, "", err
 	}
 
-	search := ""
-	if p.Search != nil {
-		search = strings.TrimSpace(string(*p.Search))
-	}
-	if utf8.RuneCountInString(search) > model.MaxSearchLength {
-		return model.ListFactTypesParams{}, "", validationError(
-			"search", "invalid_value",
-			"search must be at most 200 characters",
-		)
+	search, err := parseSearch(p.Search)
+	if err != nil {
+		return model.ListFactTypesParams{}, "", err
 	}
 
 	filter := filterFingerprint("fact-types", strings.ToLower(search))
@@ -294,6 +276,28 @@ func (h *Handler) factTypeListParams(p gen.ListFactTypesParams) (model.ListFactT
 		Limit:  limit,
 		After:  after,
 	}, filter, nil
+}
+
+// parseSearch нормализует поисковую строку и отсекает значения,
+// которые PostgreSQL не сможет обработать: NUL-байт и невалидный UTF-8.
+func parseSearch(search *gen.Search) (string, error) {
+	value := ""
+	if search != nil {
+		value = strings.TrimSpace(string(*search))
+	}
+	if !utf8.ValidString(value) || strings.IndexByte(value, '\x00') >= 0 {
+		return "", validationError(
+			"search", "invalid_value",
+			"search must be valid UTF-8 and must not contain NUL bytes",
+		)
+	}
+	if utf8.RuneCountInString(value) > model.MaxSearchLength {
+		return "", validationError(
+			"search", "invalid_value",
+			"search must be at most 200 characters",
+		)
+	}
+	return value, nil
 }
 
 func listLimit(limit *gen.Limit) (int, error) {

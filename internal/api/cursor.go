@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -48,7 +50,12 @@ func decodeCursor(raw, filter string) (string, uuid.UUID, error) {
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return "", uuid.Nil, errInvalidCursor
 	}
-	if payload.Version != cursorVersion || payload.Filter != filter || payload.Key == "" {
+	if payload.Version != cursorVersion || payload.Filter != filter {
+		return "", uuid.Nil, errInvalidCursor
+	}
+	// Ключ попадает в SQL-сравнение. PostgreSQL не принимает NUL и
+	// невалидный UTF-8, поэтому такие курсоры считаем испорченными.
+	if payload.Key == "" || !utf8.ValidString(payload.Key) || strings.IndexByte(payload.Key, '\x00') >= 0 {
 		return "", uuid.Nil, errInvalidCursor
 	}
 

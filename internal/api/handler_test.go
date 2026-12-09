@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -233,6 +234,74 @@ func TestListSkillsRejectsUnknownScope(t *testing.T) {
 	assert.Equal(t, "validation_failed", problem.Code)
 	require.NotNil(t, problem.Errors)
 	assert.Equal(t, "scope", (*problem.Errors)[0].Field)
+}
+
+func TestListEndpointsRejectInvalidSearch(t *testing.T) {
+	tests := []struct {
+		name   string
+		target string
+	}{
+		{"skills NUL", "/api/v1/skills?search=%00"},
+		{"skills invalid UTF-8", "/api/v1/skills?search=%FF"},
+		{"categories NUL", "/api/v1/skill-categories?search=%00"},
+		{"fact types invalid UTF-8", "/api/v1/fact-types?search=%FF"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := get(t, newTestRouter(t, dictionaryStub{}), tc.target)
+
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+			problem := decodeProblem(t, rec)
+			assert.Equal(t, "validation_failed", problem.Code)
+			require.NotNil(t, problem.Errors)
+			require.Len(t, *problem.Errors, 1)
+			assert.Equal(t, "search", (*problem.Errors)[0].Field)
+		})
+	}
+}
+
+func TestCursorWithNULKeyIsRejected(t *testing.T) {
+	stub := dictionaryStub{
+		listCategoriesFn: func(context.Context, model.ListSkillCategoriesParams) (model.SkillCategoryPage, error) {
+			return model.SkillCategoryPage{
+				Items: []model.SkillCategory{{ID: categoryID, Key: "databases", Name: "Базы данных"}},
+				NextCursor: &model.SkillCategoryCursor{
+					Key: "databases",
+					ID:  categoryID,
+				},
+			}, nil
+		},
+	}
+	router := newTestRouter(t, stub)
+
+	first := get(t, router, "/api/v1/skill-categories?limit=1")
+	require.Equal(t, http.StatusOK, first.Code)
+
+	var body gen.SkillCategoryList
+	require.NoError(t, json.NewDecoder(first.Body).Decode(&body))
+	require.NotNil(t, body.NextCursor)
+
+	tampered := cursorWithKey(t, *body.NextCursor, "databases\x00tail")
+	second := get(t, router, "/api/v1/skill-categories?limit=1&cursor="+url.QueryEscape(tampered))
+
+	require.Equal(t, http.StatusUnprocessableEntity, second.Code)
+	problem := decodeProblem(t, second)
+	assert.Equal(t, "invalid_cursor", problem.Code)
+}
+
+func cursorWithKey(t *testing.T, cursor, key string) string {
+	t.Helper()
+
+	data, err := base64.RawURLEncoding.DecodeString(cursor)
+	require.NoError(t, err)
+
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(data, &payload))
+	payload["k"] = key
+
+	data, err = json.Marshal(payload)
+	require.NoError(t, err)
+	return base64.RawURLEncoding.EncodeToString(data)
 }
 
 func TestListSkillsRejectsMalformedCategory(t *testing.T) {
