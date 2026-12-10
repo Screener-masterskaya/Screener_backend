@@ -20,6 +20,12 @@ lint:
 lint-api:
 	go run github.com/daveshanley/vacuum@v0.43.0 lint --no-update-check --ruleset api/vacuum.yaml api/openapi.yaml
 
+# gen перегенерирует внутренний код по OpenAPI-спеке. Сгенерированный файл коммитится.
+.PHONY: gen
+
+gen:
+	go tool oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
+
 # Tailwind standalone CLI: один бинарник без npm. Скачивается в bin/ и проверяется по sha256 из релиза.
 TAILWIND_VERSION := v4.3.5
 TAILWIND_OS := $(shell uname -s | sed -e 's/Darwin/macos/' -e 's/Linux/linux/')
