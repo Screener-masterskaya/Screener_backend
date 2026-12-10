@@ -216,7 +216,7 @@ func TestPostgresStore(t *testing.T) {
 		assert.Empty(t, versions(t, pool, "good"), "matrices published earlier in the run are rolled back")
 	})
 
-	t.Run("deactivated skill is not linked to a new version", func(t *testing.T) {
+	t.Run("deactivated skill blocks only a new version", func(t *testing.T) {
 		_, err := pool.Exec(ctx, `UPDATE skills SET active = false WHERE key = 'caching'`)
 		require.NoError(t, err)
 		t.Cleanup(func() {
@@ -224,11 +224,19 @@ func TestPostgresStore(t *testing.T) {
 			assert.NoError(t, err)
 		})
 
+		// Review of #55: the published version is already there, so a repeated seed
+		// (and the app start in compose) must keep working.
+		v2 := v1
+		v2.Version = 2
+		report, err := apply(ctx, store, []Matrix{v2})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"lib v2"}, report.Unchanged)
+
 		v3 := v1
 		v3.Version = 3
 		_, err = apply(ctx, store, []Matrix{v3})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "skills not found or inactive in the dictionary: caching")
+		assert.Contains(t, err.Error(), "skills deactivated in the dictionary: caching")
 		assert.Len(t, versions(t, pool, "lib"), 2, "nothing is published")
 	})
 
@@ -247,6 +255,18 @@ func TestPostgresStore(t *testing.T) {
 	t.Run("archived matrix is not republished", func(t *testing.T) {
 		_, err := pool.Exec(ctx, `UPDATE matrices SET archived_at = CURRENT_TIMESTAMP WHERE id = $1`, MatrixID("lib"))
 		require.NoError(t, err)
+
+		// The same version keeps the seed working and leaves the archived matrix untouched.
+		v2 := v1
+		v2.Version = 2
+		v2.Name = "Renamed after archiving"
+		report, err := apply(ctx, store, []Matrix{v2})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"lib v2"}, report.Unchanged)
+
+		var name string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT name FROM matrices WHERE id = $1`, MatrixID("lib")).Scan(&name))
+		assert.Equal(t, v1.Name, name, "an archived matrix keeps its metadata")
 
 		v3 := v1
 		v3.Version = 3

@@ -25,83 +25,78 @@ type postgresWriter struct {
 	tx pgx.Tx
 }
 
-// SystemSkillIDs finds only active skills: a new version must not link a deactivated
-// skill (matrix-lifecycle.md, § 4).
-func (w postgresWriter) SystemSkillIDs(ctx context.Context, keys []string) (map[string]uuid.UUID, error) {
-	rows, err := w.tx.Query(ctx, `SELECT key, id FROM skills WHERE scope = 'system' AND active AND key = ANY($1)`, keys)
+// SystemSkills returns every matching system skill with its activity; apply decides
+// what an inactive skill means.
+func (w postgresWriter) SystemSkills(ctx context.Context, keys []string) (map[string]SkillRef, error) {
+	rows, err := w.tx.Query(ctx, `SELECT key, id, active FROM skills WHERE scope = 'system' AND key = ANY($1)`, keys)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	ids := make(map[string]uuid.UUID, len(keys))
+	skills := make(map[string]SkillRef, len(keys))
 	for rows.Next() {
 		var key string
-		var id uuid.UUID
-		if err := rows.Scan(&key, &id); err != nil {
+		var ref SkillRef
+		if err := rows.Scan(&key, &ref.ID, &ref.Active); err != nil {
 			return nil, err
 		}
-		ids[key] = id
+		skills[key] = ref
 	}
-	return ids, rows.Err()
+	return skills, rows.Err()
 }
 
-// Publish creates the matrix on first run, then publishes m.Version with all content
-// and archives the previous published version (matrix-lifecycle.md, § 3).
-func (w postgresWriter) Publish(ctx context.Context, m Matrix, skillIDs map[string]uuid.UUID) (bool, error) {
+// LockMatrix creates the matrix on first run and locks its row: the row is the
+// synchronization point for version changes (matrix-lifecycle.md, § 10).
+func (w postgresWriter) LockMatrix(ctx context.Context, m Matrix) (MatrixState, error) {
 	matrixID := MatrixID(m.Key)
 
-	// Name and description may change without a new version (matrix-lifecycle.md, § 3).
+	// Name and description may change without a new version, but not on an archived
+	// matrix (matrix-lifecycle.md, § 3).
 	_, err := w.tx.Exec(ctx, `
 		INSERT INTO matrices (id, name, description, scope, visibility)
 		VALUES ($1, $2, $3, 'system', 'public')
 		ON CONFLICT (id) DO UPDATE
 		SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = CURRENT_TIMESTAMP
-		WHERE (matrices.name, matrices.description) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.description)`,
+		WHERE matrices.archived_at IS NULL
+		  AND (matrices.name, matrices.description) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.description)`,
 		matrixID, m.Name, m.Description)
 	if err != nil {
-		return false, fmt.Errorf("upsert matrix: %w", err)
+		return MatrixState{}, fmt.Errorf("upsert matrix: %w", err)
 	}
 
-	// The matrix row is the synchronization point for version changes (matrix-lifecycle.md, § 10).
-	var archived bool
-	var latest int
+	var state MatrixState
 	err = w.tx.QueryRow(ctx, `
 		SELECT m.archived_at IS NOT NULL,
 		       COALESCE((SELECT max(v.version_no) FROM matrix_versions v WHERE v.matrix_id = m.id), 0)
-		FROM matrices m WHERE m.id = $1 FOR UPDATE`, matrixID).Scan(&archived, &latest)
+		FROM matrices m WHERE m.id = $1 FOR UPDATE`, matrixID).Scan(&state.Archived, &state.LatestVersion)
 	if err != nil {
-		return false, fmt.Errorf("lock matrix: %w", err)
+		return MatrixState{}, fmt.Errorf("lock matrix: %w", err)
 	}
+	return state, nil
+}
 
-	switch {
-	case archived:
-		return false, ErrArchived
-	case latest == m.Version:
-		return false, nil
-	case latest > m.Version:
-		return false, fmt.Errorf("%w: %d in the database, %d in the template", ErrOlderVersion, latest, m.Version)
-	}
+// InsertVersion archives the previous published version and publishes m.Version
+// with all content (matrix-lifecycle.md, § 3). Call it under LockMatrix.
+func (w postgresWriter) InsertVersion(ctx context.Context, m Matrix, skillIDs map[string]uuid.UUID) error {
+	matrixID := MatrixID(m.Key)
 
 	if _, err := w.tx.Exec(ctx, `
 		UPDATE matrix_versions SET status = 'archived'
 		WHERE matrix_id = $1 AND status = 'published'`, matrixID); err != nil {
-		return false, fmt.Errorf("archive previous version: %w", err)
+		return fmt.Errorf("archive previous version: %w", err)
 	}
 
 	var versionID uuid.UUID
-	err = w.tx.QueryRow(ctx, `
+	err := w.tx.QueryRow(ctx, `
 		INSERT INTO matrix_versions (matrix_id, version_no, status, published_at)
 		VALUES ($1, $2, 'published', CURRENT_TIMESTAMP)
 		RETURNING id`, matrixID, m.Version).Scan(&versionID)
 	if err != nil {
-		return false, fmt.Errorf("insert version: %w", err)
+		return fmt.Errorf("insert version: %w", err)
 	}
 
-	if err := w.insertContent(ctx, versionID, m, skillIDs); err != nil {
-		return false, err
-	}
-	return true, nil
+	return w.insertContent(ctx, versionID, m, skillIDs)
 }
 
 func (w postgresWriter) insertContent(ctx context.Context, versionID uuid.UUID, m Matrix, skillIDs map[string]uuid.UUID) error {
