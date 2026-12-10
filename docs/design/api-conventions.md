@@ -296,6 +296,10 @@ Content-Type: application/problem+json
 
 Без токена или с неверным токеном — `401 unauthenticated` и заголовок `WWW-Authenticate: Bearer`.
 
+В демо-контуре публичные операции `GET /api/v1/matrices` и `GET /api/v1/matrices/{id}`
+доступны без токена и возвращают только действующие опубликованные версии
+неархивированных системных матриц с видимостью `public`.
+
 ---
 
 ## 7. OpenAPI и генерация кода

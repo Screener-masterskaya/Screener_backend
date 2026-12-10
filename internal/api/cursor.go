@@ -13,11 +13,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
 const cursorVersion = 1
 
 var errInvalidCursor = errors.New("invalid cursor")
+
+var matrixCursorFilter = filterFingerprint("matrices")
 
 // cursorPayload — содержимое непрозрачного курсора.
 // Filter связывает курсор с набором фильтров, Key — ключ сортировки.
@@ -77,6 +80,35 @@ func decodeSkillCursor(raw, filter string) (*model.SkillCursor, error) {
 		return nil, errInvalidCursor
 	}
 	return &model.SkillCursor{CreatedAt: createdAt.UTC(), ID: id}, nil
+}
+
+func encodeMatrixCursor(position catalog.Position) (string, error) {
+	if position.CreatedAt.IsZero() || position.MatrixID == uuid.Nil {
+		return "", errInvalidCursor
+	}
+	key, err := position.CreatedAt.UTC().MarshalText()
+	if err != nil {
+		return "", err
+	}
+	return encodeCursor(matrixCursorFilter, string(key), position.MatrixID), nil
+}
+
+func decodeMatrixCursor(raw string) (catalog.Position, error) {
+	key, id, err := decodeCursor(raw, matrixCursorFilter)
+	if err != nil {
+		return catalog.Position{}, err
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, key)
+	if err != nil {
+		return catalog.Position{}, errInvalidCursor
+	}
+	position := catalog.Position{CreatedAt: createdAt.UTC(), MatrixID: id}
+	// Matrix cursors retain their strict canonical representation check.
+	canonical, err := encodeMatrixCursor(position)
+	if err != nil || canonical != raw {
+		return catalog.Position{}, errInvalidCursor
+	}
+	return position, nil
 }
 
 // filterFingerprint стабильно связывает курсор с фильтрами запроса.

@@ -5,6 +5,7 @@
   <div class="card">
     <h2 class="text-base font-semibold">Библиотека матриц</h2>
     <p class="mt-1 text-sm text-slate-600">Готовые матрицы по трекам: Backend, QA, Fullstack, DevOps, SRE, аналитика.</p>
+    {{with .Data}}<a class="mt-3 btn btn-secondary" href="{{.}}">Открыть библиотеку</a>{{end}}
   </div>
   <div class="card">
     <h2 class="text-base font-semibold">Evidence-first</h2>

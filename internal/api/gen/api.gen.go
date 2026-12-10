@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	googleuuid "github.com/google/uuid"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for SkillScope.
@@ -79,6 +80,12 @@ func (e ListSkillsParamsActive) Valid() bool {
 	}
 }
 
+// CompetencyGroup defines model for CompetencyGroup.
+type CompetencyGroup struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
 // FactType defines model for FactType.
 type FactType struct {
 	Id googleuuid.UUID `json:"id"`
@@ -106,6 +113,47 @@ type FieldError struct {
 
 	// Message Человекочитаемое пояснение
 	Message string `json:"message"`
+}
+
+// MatrixDetail defines model for MatrixDetail.
+type MatrixDetail struct {
+	Description *string `json:"description"`
+
+	// Groups Группы компетенций в порядке редакции.
+	Groups []CompetencyGroup  `json:"groups"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// Levels Уровни в порядке редакции.
+	Levels []MatrixLevel `json:"levels"`
+
+	// MatrixVersionId Идентификатор действующей опубликованной редакции.
+	MatrixVersionId openapi_types.UUID `json:"matrix_version_id"`
+	Name            string             `json:"name"`
+
+	// RequirementsCount Число требований в редакции независимо от активности навыков.
+	RequirementsCount int64 `json:"requirements_count"`
+}
+
+// MatrixLevel defines model for MatrixLevel.
+type MatrixLevel struct {
+	Id   openapi_types.UUID `json:"id"`
+	Key  string             `json:"key"`
+	Name string             `json:"name"`
+}
+
+// MatrixPage defines model for MatrixPage.
+type MatrixPage struct {
+	Items []MatrixSummary `json:"items"`
+
+	// NextCursor Непрозрачный курсор следующей страницы или null на последней странице.
+	NextCursor *string `json:"next_cursor"`
+}
+
+// MatrixSummary defines model for MatrixSummary.
+type MatrixSummary struct {
+	Description *string            `json:"description"`
+	Id          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
 }
 
 // Problem RFC 9457 Problem Details с расширениями API
@@ -197,6 +245,12 @@ type BadRequest = Problem
 // Internal RFC 9457 Problem Details с расширениями API
 type Internal = Problem
 
+// MatrixNotFound RFC 9457 Problem Details с расширениями API
+type MatrixNotFound = Problem
+
+// Unavailable RFC 9457 Problem Details с расширениями API
+type Unavailable = Problem
+
 // Unprocessable RFC 9457 Problem Details с расширениями API
 type Unprocessable = Problem
 
@@ -206,6 +260,18 @@ type ListFactTypesParams struct {
 	// Пробелы по краям обрезаются.
 	Search *Search `form:"search,omitempty" json:"search,omitempty"`
 
+	// Limit Размер страницы, по умолчанию 50. Значения больше 200 урезаются
+	// до 200; значение меньше 1 отклоняется с `422 validation_failed`.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Непрозрачный курсор из `next_cursor` предыдущей страницы.
+	// Клиент не разбирает его. Испорченный курсор или курсор от другого
+	// набора фильтров отклоняется с `422 invalid_cursor`.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListMatricesParams defines parameters for ListMatrices.
+type ListMatricesParams struct {
 	// Limit Размер страницы, по умолчанию 50. Значения больше 200 урезаются
 	// до 200; значение меньше 1 отклоняется с `422 validation_failed`.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -267,6 +333,12 @@ type ServerInterface interface {
 	// ListFactTypes Список типов фактов
 	// (GET /api/v1/fact-types)
 	ListFactTypes(w http.ResponseWriter, r *http.Request, params ListFactTypesParams)
+	// ListMatrices Список опубликованных матриц
+	// (GET /api/v1/matrices)
+	ListMatrices(w http.ResponseWriter, r *http.Request, params ListMatricesParams)
+	// GetMatrix Получить опубликованную матрицу
+	// (GET /api/v1/matrices/{id})
+	GetMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListSkillCategories Список категорий навыков
 	// (GET /api/v1/skill-categories)
 	ListSkillCategories(w http.ResponseWriter, r *http.Request, params ListSkillCategoriesParams)
@@ -281,6 +353,18 @@ type Unimplemented struct{}
 // ListFactTypes Список типов фактов
 // (GET /api/v1/fact-types)
 func (_ Unimplemented) ListFactTypes(w http.ResponseWriter, r *http.Request, params ListFactTypesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMatrices Список опубликованных матриц
+// (GET /api/v1/matrices)
+func (_ Unimplemented) ListMatrices(w http.ResponseWriter, r *http.Request, params ListMatricesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetMatrix Получить опубликованную матрицу
+// (GET /api/v1/matrices/{id})
+func (_ Unimplemented) GetMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -355,6 +439,78 @@ func (siw *ServerInterfaceWrapper) ListFactTypes(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListFactTypes(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMatrices operation middleware
+func (siw *ServerInterfaceWrapper) ListMatrices(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMatricesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMatrices(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMatrix operation middleware
+func (siw *ServerInterfaceWrapper) GetMatrix(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMatrix(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -636,6 +792,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/matrices", wrapper.ListMatrices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/matrices/{id}", wrapper.GetMatrix)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/skills", wrapper.ListSkills)
 	})
 	r.Group(func(r chi.Router) {
@@ -648,11 +810,50 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	return r
 }
 
-type BadRequestApplicationProblemPlusJSONResponse Problem
+type BadRequestResponseHeaders struct {
+	XRequestID string
+}
+type BadRequestApplicationProblemPlusJSONResponse struct {
+	Body Problem
 
-type InternalApplicationProblemPlusJSONResponse Problem
+	Headers BadRequestResponseHeaders
+}
 
-type UnprocessableApplicationProblemPlusJSONResponse Problem
+type InternalResponseHeaders struct {
+	XRequestID string
+}
+type InternalApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers InternalResponseHeaders
+}
+
+type MatrixNotFoundResponseHeaders struct {
+	XRequestID string
+}
+type MatrixNotFoundApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers MatrixNotFoundResponseHeaders
+}
+
+type UnavailableResponseHeaders struct {
+	XRequestID string
+}
+type UnavailableApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers UnavailableResponseHeaders
+}
+
+type UnprocessableResponseHeaders struct {
+	XRequestID string
+}
+type UnprocessableApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers UnprocessableResponseHeaders
+}
 
 type ListFactTypesRequestObject struct {
 	Params ListFactTypesParams
@@ -683,10 +884,17 @@ type ListFactTypes400ApplicationProblemPlusJSONResponse struct {
 func (response ListFactTypes400ApplicationProblemPlusJSONResponse) VisitListFactTypesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
@@ -699,10 +907,17 @@ type ListFactTypes422ApplicationProblemPlusJSONResponse struct {
 func (response ListFactTypes422ApplicationProblemPlusJSONResponse) VisitListFactTypesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
@@ -715,11 +930,274 @@ type ListFactTypes500ApplicationProblemPlusJSONResponse struct {
 func (response ListFactTypes500ApplicationProblemPlusJSONResponse) VisitListFactTypesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.InternalApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMatricesRequestObject struct {
+	Params ListMatricesParams
+}
+
+type ListMatricesResponseObject interface {
+	VisitListMatricesResponse(w http.ResponseWriter) error
+}
+
+type ListMatrices200ResponseHeaders struct {
+	XRequestID string
+}
+
+type ListMatrices200JSONResponse struct {
+	Body    MatrixPage
+	Headers ListMatrices200ResponseHeaders
+}
+
+func (response ListMatrices200JSONResponse) VisitListMatricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMatrices400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListMatrices400ApplicationProblemPlusJSONResponse) VisitListMatricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMatrices422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response ListMatrices422ApplicationProblemPlusJSONResponse) VisitListMatricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMatrices500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response ListMatrices500ApplicationProblemPlusJSONResponse) VisitListMatricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMatrices503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListMatrices503ApplicationProblemPlusJSONResponse) VisitListMatricesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMatrixRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetMatrixResponseObject interface {
+	VisitGetMatrixResponse(w http.ResponseWriter) error
+}
+
+type GetMatrix200ResponseHeaders struct {
+	XRequestID string
+}
+
+type GetMatrix200JSONResponse struct {
+	Body    MatrixDetail
+	Headers GetMatrix200ResponseHeaders
+}
+
+func (response GetMatrix200JSONResponse) VisitGetMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMatrix400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetMatrix400ApplicationProblemPlusJSONResponse) VisitGetMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMatrix404ApplicationProblemPlusJSONResponse struct {
+	MatrixNotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetMatrix404ApplicationProblemPlusJSONResponse) VisitGetMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMatrix500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response GetMatrix500ApplicationProblemPlusJSONResponse) VisitGetMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMatrix503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetMatrix503ApplicationProblemPlusJSONResponse) VisitGetMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -753,10 +1231,17 @@ type ListSkillCategories400ApplicationProblemPlusJSONResponse struct {
 func (response ListSkillCategories400ApplicationProblemPlusJSONResponse) VisitListSkillCategoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
@@ -769,10 +1254,17 @@ type ListSkillCategories422ApplicationProblemPlusJSONResponse struct {
 func (response ListSkillCategories422ApplicationProblemPlusJSONResponse) VisitListSkillCategoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
@@ -785,10 +1277,17 @@ type ListSkillCategories500ApplicationProblemPlusJSONResponse struct {
 func (response ListSkillCategories500ApplicationProblemPlusJSONResponse) VisitListSkillCategoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.InternalApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
@@ -823,10 +1322,17 @@ type ListSkills400ApplicationProblemPlusJSONResponse struct {
 func (response ListSkills400ApplicationProblemPlusJSONResponse) VisitListSkillsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
@@ -839,10 +1345,17 @@ type ListSkills422ApplicationProblemPlusJSONResponse struct {
 func (response ListSkills422ApplicationProblemPlusJSONResponse) VisitListSkillsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
@@ -855,10 +1368,17 @@ type ListSkills500ApplicationProblemPlusJSONResponse struct {
 func (response ListSkills500ApplicationProblemPlusJSONResponse) VisitListSkillsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.InternalApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
 	w.WriteHeader(500)
 	_, err := buf.WriteTo(w)
 	return err
@@ -869,6 +1389,12 @@ type StrictServerInterface interface {
 	// ListFactTypes Список типов фактов
 	// (GET /api/v1/fact-types)
 	ListFactTypes(ctx context.Context, request ListFactTypesRequestObject) (ListFactTypesResponseObject, error)
+	// ListMatrices Список опубликованных матриц
+	// (GET /api/v1/matrices)
+	ListMatrices(ctx context.Context, request ListMatricesRequestObject) (ListMatricesResponseObject, error)
+	// GetMatrix Получить опубликованную матрицу
+	// (GET /api/v1/matrices/{id})
+	GetMatrix(ctx context.Context, request GetMatrixRequestObject) (GetMatrixResponseObject, error)
 	// ListSkillCategories Список категорий навыков
 	// (GET /api/v1/skill-categories)
 	ListSkillCategories(ctx context.Context, request ListSkillCategoriesRequestObject) (ListSkillCategoriesResponseObject, error)
@@ -938,6 +1464,58 @@ func (sh *strictHandler) ListFactTypes(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListFactTypesResponseObject); ok {
 		if err := validResponse.VisitListFactTypesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMatrices operation middleware
+func (sh *strictHandler) ListMatrices(w http.ResponseWriter, r *http.Request, params ListMatricesParams) {
+	var request ListMatricesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMatrices(ctx, request.(ListMatricesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMatrices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMatricesResponseObject); ok {
+		if err := validResponse.VisitListMatricesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMatrix operation middleware
+func (sh *strictHandler) GetMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetMatrixRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMatrix(ctx, request.(GetMatrixRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMatrix")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMatrixResponseObject); ok {
+		if err := validResponse.VisitGetMatrixResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

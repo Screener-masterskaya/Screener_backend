@@ -5,7 +5,24 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
+
+func toMatrixDetail(matrix catalog.MatrixDetail) gen.MatrixDetail {
+	levels := make([]gen.MatrixLevel, 0, len(matrix.Levels))
+	for _, level := range matrix.Levels {
+		levels = append(levels, gen.MatrixLevel{Id: level.ID, Key: level.Key, Name: level.Name})
+	}
+	groups := make([]gen.CompetencyGroup, 0, len(matrix.Groups))
+	for _, group := range matrix.Groups {
+		groups = append(groups, gen.CompetencyGroup{Id: group.ID, Name: group.Name})
+	}
+	return gen.MatrixDetail{
+		Id: matrix.ID, Name: matrix.Name, Description: matrix.Description,
+		MatrixVersionId: matrix.MatrixVersionID, Levels: levels, Groups: groups,
+		RequirementsCount: matrix.RequirementsCount,
+	}
+}
 
 // Этот файл — граница между доменной моделью и HTTP-представлением.
 //
