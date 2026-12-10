@@ -125,7 +125,7 @@ func TestNewAppServesDictionaryAPI(t *testing.T) {
 		AppEnv:     "production",
 		HTTPServer: config.HTTPServer{Address: ":8080"},
 	}
-	application, err := NewApp(cfg, logger, okPinger{}, nil, emptyDictionaryService{}, nil)
+	application, err := NewApp(cfg, logger, okPinger{}, nil, emptyDictionaryService{}, nil, nil, nil)
 	require.NoError(t, err)
 	handler := application.server.Handler
 
@@ -179,7 +179,7 @@ paths:
 		HTTPServer: config.HTTPServer{Address: ":8080"},
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	_, err := NewApp(cfg, log, okPinger{}, nil, emptyDictionaryService{}, nil)
+	_, err := NewApp(cfg, log, okPinger{}, nil, emptyDictionaryService{}, nil, nil, nil)
 	require.ErrorContains(t, err, "dictionary OpenAPI schema missing for POST /api/v1/skills")
 }
 
@@ -210,7 +210,7 @@ func TestNewAppUIKitDependsOnEnv(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.appEnv, func(t *testing.T) {
-			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil, nil, nil)
+			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil, nil, nil, nil, nil)
 			require.NoError(t, err)
 
 			rec := httptest.NewRecorder()
@@ -224,7 +224,7 @@ func TestNewAppUIKitDependsOnEnv(t *testing.T) {
 func TestNewAppEnablesMatrixLibrary(t *testing.T) {
 	t.Chdir("../..") // Инициализация словаря читает api/openapi.yaml из корня.
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	application, err := NewApp(&config.Config{AppEnv: envProduction}, logger, okPinger{}, nil, emptyDictionaryService{}, matrixReaderStub{})
+	application, err := NewApp(&config.Config{AppEnv: envProduction}, logger, okPinger{}, nil, emptyDictionaryService{}, matrixReaderStub{}, nil, nil)
 	require.NoError(t, err)
 
 	home := httptest.NewRecorder()
@@ -270,7 +270,7 @@ func TestAppRunAndGracefulShutdown(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	application, err := NewApp(cfg, logger, okPinger{}, nil, nil, nil)
+	application, err := NewApp(cfg, logger, okPinger{}, nil, nil, nil, nil, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())

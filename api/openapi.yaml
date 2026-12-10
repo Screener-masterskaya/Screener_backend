@@ -33,8 +33,89 @@ tags:
     description: Контекст роста и импорт фактов.
   - name: matrices
     description: Библиотека опубликованных матриц
-
+  - name: demo-reports
+    description: Персональные отчёты. Без действующей cookie создаётся новый демо-владелец.
 paths:
+  /api/v1/me/user-matrices:
+    get:
+      operationId: listDemoTracks
+      summary: Список треков владельца
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '200':
+          description: Список треков владельца
+          content:
+            application/json:
+              schema: {"type":"array","items":{"$ref":"#/components/schemas/DemoTrack"}}
+        '500': {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: createDemoTrack
+      summary: Создание трека
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/DemoTrackInput"}
+      responses:
+        '201':
+          description: Создание трека
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/DemoTrack"}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {description: Тело запроса превышает 1 МиБ.}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/user-matrices/{trackID}/self-assessment:
+    parameters:
+      - {name: trackID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: period, in: query, description: 'Квартал YYYY-Qn или вместо него пара period_from и period_to.', schema: {type: string}}
+      - {name: period_from, in: query, schema: {type: string, format: date}}
+      - {name: period_to, in: query, schema: {type: string, format: date}}
+    get:
+      operationId: getDemoReport
+      summary: Чтение отчёта за период
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '200':
+          description: Чтение отчёта за период
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/DemoReport"}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: Трек или отчёт отсутствует у владельца.}
+        '500': {$ref: '#/components/responses/Internal'}
+    patch:
+      operationId: saveDemoReport
+      summary: Сохранение оценок за период
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/DemoAnswerBatch"}
+      responses:
+        '200':
+          description: Сохранение оценок за период
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/DemoReport"}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: Трек или отчёт отсутствует у владельца.}
+        '413': {description: Тело запроса превышает 1 МиБ.}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/matrices:
     get:
       operationId: listMatrices
@@ -661,6 +742,11 @@ components:
       schema:
         type: string
   securitySchemes:
+    demoSession:
+      type: apiKey
+      in: cookie
+      name: screener_demo
+      description: Cookie HttpOnly, SameSite=Lax, срок действия 30 дней.
     AgentBearer:
       type: http
       scheme: bearer
@@ -827,6 +913,69 @@ components:
             $ref: '#/components/schemas/Problem'
 
   schemas:
+    DemoTrackInput:
+      type: object
+      required: [matrix_version_id, current_level_id, target_level_id]
+      properties:
+        matrix_version_id: {"type":"string","format":"uuid"}
+        current_level_id: {"type":"string","format":"uuid"}
+        target_level_id: {"type":"string","format":"uuid"}
+    DemoTrack:
+      type: object
+      required: [id, matrix_version_id, current_level_id, target_level_id]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        matrix_version_id: {"type":"string","format":"uuid"}
+        current_level_id: {"type":"string","format":"uuid"}
+        target_level_id: {"type":"string","format":"uuid"}
+    DemoAnswer:
+      type: object
+      required: [requirement_id]
+      properties:
+        requirement_id: {"type":"string","format":"uuid"}
+        score: {"type":"integer","nullable":true,"minimum":0}
+        comment: {"type":"string"}
+    DemoAnswerBatch:
+      type: object
+      required: [items]
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/DemoAnswer"}}
+    DemoReportLevel:
+      type: object
+      required: [id, key, name, score]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        key: {"type":"string"}
+        name: {"type":"string"}
+        score: {"type":"integer"}
+    DemoReportItem:
+      type: object
+      required: [requirement_id, score, comment, criterion_text, group_id, group_name, skill_id, skill_name, level_id]
+      properties:
+        requirement_id: {"type":"string","format":"uuid"}
+        score: {"type":"integer","nullable":true,"minimum":0}
+        comment: {"type":"string"}
+        criterion_text: {"type":"string"}
+        group_id: {"type":"string","format":"uuid"}
+        group_name: {"type":"string"}
+        skill_id: {"type":"string","format":"uuid"}
+        skill_name: {"type":"string"}
+        level_id: {"type":"string","format":"uuid"}
+    DemoReport:
+      type: object
+      required: [id, user_matrix, type, status, period_from, period_to, levels, maxLevel, items, answered, total]
+      properties:
+        id: {"type":"string","format":"uuid"}
+        user_matrix: {"$ref":"#/components/schemas/DemoTrack"}
+        type: {"type":"string"}
+        status: {"type":"string"}
+        period_from: {"type":"string","format":"date"}
+        period_to: {"type":"string","format":"date"}
+        levels: {"type":"array","items":{"$ref":"#/components/schemas/DemoReportLevel"}}
+        maxLevel: {"type":"integer"}
+        items: {"type":"array","items":{"$ref":"#/components/schemas/DemoReportItem"}}
+        answered: {"type":"integer"}
+        total: {"type":"integer"}
     MatrixPage:
       type: object
       required: [items, next_cursor]
