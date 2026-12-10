@@ -48,6 +48,10 @@ CREATE UNIQUE INDEX matrix_versions_one_published ON matrix_versions (matrix_id)
 
 -- Дочерние записи ссылаются на пару (matrix_version_id, id): составные FK не дают связать
 -- требование, уровень и навык из разных версий (lifecycle, § 10, инвариант 2)
+--
+-- Уникальность position отложенная (DEFERRABLE INITIALLY IMMEDIATE): проверяется в конце
+-- оператора, а не на каждой строке, поэтому перестановка в черновике проходит одним UPDATE.
+-- Внутри транзакции её можно отложить до COMMIT через SET CONSTRAINTS.
 
 CREATE TABLE levels (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -59,7 +63,7 @@ CREATE TABLE levels (
     CONSTRAINT levels_key_kebab CHECK (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
     CONSTRAINT levels_name_not_empty CHECK (name <> ''),
     CONSTRAINT levels_version_key_unique UNIQUE (matrix_version_id, key),
-    CONSTRAINT levels_version_position_unique UNIQUE (matrix_version_id, position),
+    CONSTRAINT levels_version_position_unique UNIQUE (matrix_version_id, position) DEFERRABLE INITIALLY IMMEDIATE,
     CONSTRAINT levels_version_id_unique UNIQUE (matrix_version_id, id),
     CONSTRAINT levels_matrix_version_id_fkey FOREIGN KEY (matrix_version_id) REFERENCES matrix_versions (id) ON DELETE RESTRICT
 );
@@ -74,7 +78,7 @@ CREATE TABLE competency_groups (
     CONSTRAINT competency_groups_name_not_empty CHECK (name <> ''),
     CONSTRAINT competency_groups_weight_range CHECK (weight >= 0 AND weight <= 1),
     CONSTRAINT competency_groups_version_logical_id_unique UNIQUE (matrix_version_id, logical_id),
-    CONSTRAINT competency_groups_version_position_unique UNIQUE (matrix_version_id, position),
+    CONSTRAINT competency_groups_version_position_unique UNIQUE (matrix_version_id, position) DEFERRABLE INITIALLY IMMEDIATE,
     CONSTRAINT competency_groups_version_id_unique UNIQUE (matrix_version_id, id),
     CONSTRAINT competency_groups_matrix_version_id_fkey FOREIGN KEY (matrix_version_id) REFERENCES matrix_versions (id) ON DELETE RESTRICT
 );
@@ -91,7 +95,7 @@ CREATE TABLE matrix_skills (
     CONSTRAINT matrix_skills_weight_range CHECK (weight >= 0 AND weight <= 1),
     -- Один навык не больше одного раза в версии (lifecycle, § 4)
     CONSTRAINT matrix_skills_version_skill_unique UNIQUE (matrix_version_id, skill_id),
-    CONSTRAINT matrix_skills_version_position_unique UNIQUE (matrix_version_id, position),
+    CONSTRAINT matrix_skills_version_position_unique UNIQUE (matrix_version_id, position) DEFERRABLE INITIALLY IMMEDIATE,
     CONSTRAINT matrix_skills_version_id_unique UNIQUE (matrix_version_id, id),
     CONSTRAINT matrix_skills_matrix_version_id_fkey FOREIGN KEY (matrix_version_id) REFERENCES matrix_versions (id) ON DELETE RESTRICT,
     CONSTRAINT matrix_skills_skill_id_fkey FOREIGN KEY (skill_id) REFERENCES skills (id) ON DELETE RESTRICT,

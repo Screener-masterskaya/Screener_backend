@@ -240,6 +240,18 @@ func TestPostgresStore(t *testing.T) {
 		assert.Len(t, versions(t, pool, "lib"), 2, "nothing is published")
 	})
 
+	t.Run("positions can be swapped in one statement", func(t *testing.T) {
+		// DEFERRABLE unique constraints are checked at the end of the statement, so a
+		// future draft editor can reorder items. A plain UNIQUE fails on the first row.
+		archived := versions(t, pool, "lib")[0]
+		for _, table := range []string{"levels", "matrix_skills"} {
+			_, err := pool.Exec(ctx, `
+				UPDATE `+table+` SET position = CASE position WHEN 1 THEN 2 WHEN 2 THEN 1 END
+				WHERE matrix_version_id = $1 AND position IN (1, 2)`, archived.ID)
+			assert.NoError(t, err, table)
+		}
+	})
+
 	t.Run("two skills cannot share a position in one version", func(t *testing.T) {
 		insertSystemSkills(t, pool, "extra-skill")
 		published := versions(t, pool, "lib")[1]
