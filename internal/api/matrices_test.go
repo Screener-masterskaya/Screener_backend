@@ -47,7 +47,7 @@ func (s readerStub) GetMatrix(ctx context.Context, id uuid.UUID) (catalog.Matrix
 func testRouter(reader catalog.Reader) http.Handler {
 	router := chi.NewRouter()
 	router.Use(httpmw.RequestID)
-	api.New(nil, reader, nil).Register(router)
+	api.New(nil, reader, nil).Register(router, nil)
 	return router
 }
 

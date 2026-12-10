@@ -24,14 +24,13 @@ type Skill struct {
 // CreateSkillParams содержит поля для создания навыка
 // Active передаётся вызывающим кодом, значение false означает создание неактивного навыка
 type CreateSkillParams struct {
-	Key                 string
-	Name                string
-	Description         string
-	CategoryID          uuid.UUID
-	Scope               Scope
-	OwnerUserID         *uuid.UUID
-	OwnerOrganizationID *uuid.UUID
-	Active              bool
+	Key         string
+	Name        string
+	Description string
+	CategoryID  uuid.UUID
+	Scope       Scope
+	OwnerID     *uuid.UUID // Scope определяет тип владельца
+	Active      bool
 }
 
 // UpdateSkillParams содержит полный набор редактируемых полей навыка
@@ -41,4 +40,13 @@ type UpdateSkillParams struct {
 	Name        string
 	Description string
 	CategoryID  uuid.UUID
+}
+
+// PatchSkillParams содержит только поля, которые нужно изменить
+// nil сохраняет прежнее значение, пустая строка очищает описание
+type PatchSkillParams struct {
+	Name        *string
+	Description *string
+	CategoryID  *uuid.UUID
+	Active      *bool
 }

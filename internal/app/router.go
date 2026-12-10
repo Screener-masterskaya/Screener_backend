@@ -40,6 +40,7 @@ func newRouter(
 	httpMetrics *metrics.HTTP,
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
+	writeSchemas api.DictionaryWriteSchemas,
 ) http.Handler {
 	router := chi.NewRouter()
 
@@ -62,7 +63,7 @@ func newRouter(
 	})
 
 	if dictionaryService != nil || matrixReader != nil {
-		api.New(dictionaryService, matrixReader, log).Register(router)
+		api.New(dictionaryService, matrixReader, log).Register(router, writeSchemas)
 	}
 	return router
 }

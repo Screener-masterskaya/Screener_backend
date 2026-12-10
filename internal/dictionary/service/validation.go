@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -24,13 +25,33 @@ func validateCreateSkill(params model.CreateSkillParams) error {
 	if err := validateDictionaryKey(params.Key); err != nil {
 		return err
 	}
-	if err := validateNonBlankString("name", params.Name); err != nil {
+	if err := validateDictionaryName(params.Name); err != nil {
+		return err
+	}
+	if err := validateDictionaryText("description", params.Description); err != nil {
 		return err
 	}
 	if err := validateNonZeroUUID("category_id", params.CategoryID); err != nil {
 		return err
 	}
-	return validateSkillOwners(params.Scope, params.OwnerUserID, params.OwnerOrganizationID)
+	return validateScopeAndOwner(params.Scope, params.OwnerID)
+}
+
+func validateDictionaryName(name string) error {
+	if err := validateNonBlankString("name", name); err != nil {
+		return err
+	}
+	return validateDictionaryText("name", name)
+}
+
+func validateDictionaryText(field, value string) error {
+	if !utf8.ValidString(value) {
+		return &model.ValidationError{Field: field, Code: "invalid_value", Message: "field must be valid UTF-8"}
+	}
+	if strings.IndexByte(value, 0) >= 0 {
+		return &model.ValidationError{Field: field, Code: "invalid_value", Message: "field must not contain NUL bytes"}
+	}
+	return nil
 }
 
 // validateNonBlankString отклоняет пустую строку и строку только из пробельных символов
@@ -49,43 +70,19 @@ func validateNonZeroUUID(field string, value uuid.UUID) error {
 	return nil
 }
 
-// validateSkillOwners проверяет два поля владельца при создании навыка
-func validateSkillOwners(scope model.Scope, ownerUserID, ownerOrganizationID *uuid.UUID) error {
-	switch scope {
-	case model.ScopeSystem:
-		if ownerUserID != nil || ownerOrganizationID != nil {
-			return fmt.Errorf("%w: owner_user_id and owner_organization_id must be absent for system scope", model.ErrInvalidArgument)
-		}
-	case model.ScopePersonal:
-		if ownerUserID == nil || ownerOrganizationID != nil {
-			return fmt.Errorf("%w: personal scope requires only owner_user_id", model.ErrInvalidArgument)
-		}
-		return validateNonZeroUUID("owner_user_id", *ownerUserID)
-	case model.ScopeOrganization:
-		if ownerOrganizationID == nil || ownerUserID != nil {
-			return fmt.Errorf("%w: organization scope requires only owner_organization_id", model.ErrInvalidArgument)
-		}
-		return validateNonZeroUUID("owner_organization_id", *ownerOrganizationID)
-	default:
-		return fmt.Errorf("%w: unknown scope", model.ErrInvalidArgument)
-	}
-	return nil
-}
-
-// validateScopeAndOwner проверяет область и логического владельца при поиске по ключу
+// validateScopeAndOwner проверяет область и владельца при создании и поиске по ключу.
 func validateScopeAndOwner(scope model.Scope, ownerID *uuid.UUID) error {
 	switch scope {
 	case model.ScopeSystem:
 		if ownerID != nil {
-			return fmt.Errorf("%w: owner_id must be absent for system scope", model.ErrInvalidArgument)
+			return &model.ValidationError{Field: "owner_id", Code: "invalid_value", Message: "system scope must not have an owner"}
 		}
 	case model.ScopeOrganization, model.ScopePersonal:
-		if ownerID == nil {
-			return fmt.Errorf("%w: owner_id is required for %s scope", model.ErrInvalidArgument, scope)
+		if ownerID == nil || *ownerID == uuid.Nil {
+			return &model.ValidationError{Field: "owner_id", Code: "required", Message: "a non-zero owner ID is required for this scope"}
 		}
-		return validateNonZeroUUID("owner_id", *ownerID)
 	default:
-		return fmt.Errorf("%w: unknown scope", model.ErrInvalidArgument)
+		return &model.ValidationError{Field: "scope", Code: "invalid_value", Message: "scope must be one of: system, organization, personal"}
 	}
 	return nil
 }

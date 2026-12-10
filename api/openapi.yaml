@@ -9,8 +9,8 @@ info:
     ошибки — RFC 9457 `application/problem+json`, списки — курсорная пагинация
     `{items, next_cursor}`, поля и query-параметры — `snake_case`.
 
-    **MVP словарей.** В этой версии API отдаёт только записи `scope=system`.
-    Навыки `organization` и `personal` появятся после внедрения
+    **Чтение словарей в MVP.** Список навыков отдаёт только записи `scope=system`.
+    Чтение навыков `organization` и `personal` появится после внедрения
     аутентификации и авторизации: без токена нельзя определить владельца
     и проверить доступ. Пока фильтр `scope=organization|personal` даёт
     пустой список, а не раскрывает чужие записи.
@@ -149,6 +149,76 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '500':
           $ref: '#/components/responses/Internal'
+    post:
+      operationId: createSkill
+      summary: Создать навык
+      description: |
+        Создаёт активный навык. Для `system` владелец отсутствует, для
+        `organization` и `personal` нужен `owner_id`.
+      tags: [dictionaries]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSkillInput'
+      responses:
+        '201':
+          description: Созданный навык
+          headers:
+            Location:
+              $ref: '#/components/headers/ResourceLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/skills/{id}:
+    parameters:
+      - $ref: '#/components/parameters/DictionaryId'
+    patch:
+      operationId: patchSkill
+      summary: Изменить или переключить активность навыка
+      description: |
+        Изменяет только переданные поля. `active: false` исключает навык из новых
+        привязок, `active: true` разрешает его снова выбирать с учётом правил доступа.
+        Оба перехода сохраняют ID и существующие связи. Поле `key` в PATCH даёт `400`,
+        даже если значение совпадает с текущим или равно `null`.
+      tags: [dictionaries]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/PatchSkillInput'
+      responses:
+        '200':
+          description: Обновлённый навык
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
   /api/v1/skill-categories:
     get:
       operationId: listSkillCategories
@@ -171,6 +241,71 @@ paths:
                 $ref: '#/components/schemas/SkillCategoryList'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+    post:
+      operationId: createSkillCategory
+      summary: Создать категорию навыков
+      tags: [dictionaries]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSkillCategoryInput'
+      responses:
+        '201':
+          description: Созданная категория
+          headers:
+            Location:
+              $ref: '#/components/headers/ResourceLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillCategory'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/skill-categories/{id}:
+    parameters:
+      - $ref: '#/components/parameters/DictionaryId'
+    patch:
+      operationId: patchSkillCategory
+      summary: Переименовать категорию навыков
+      description: |
+        Меняет название системной категории.
+        Поле `key` в PATCH даёт `400`, даже если значение совпадает с текущим или равно `null`.
+      tags: [dictionaries]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/PatchSkillCategoryInput'
+      responses:
+        '200':
+          description: Обновлённая категория
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillCategory'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '422':
           $ref: '#/components/responses/Unprocessable'
         '500':
@@ -441,7 +576,24 @@ components:
       schema:
         type: string
         pattern: '^[A-Za-z0-9_-]{1,64}$'
+    ResourceLocation:
+      description: Путь созданного ресурса.
+      required: true
+      schema:
+        type: string
   parameters:
+    DictionaryId:
+      name: id
+      in: path
+      required: true
+      description: ID записи справочника.
+      schema:
+        type: string
+        format: uuid
+        x-go-type: googleuuid.UUID
+        x-go-type-import:
+          path: github.com/google/uuid
+          name: googleuuid
     Category:
       name: category
       in: query
@@ -517,7 +669,7 @@ components:
         перечислены в x-required-scopes каждой операции.
   responses:
     BadRequest:
-      description: Запрос не разбирается из-за некорректного параметра.
+      description: Ошибка разбора запроса или передача поля `key` при обновлении.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/RequestID'
@@ -532,6 +684,24 @@ components:
             code: bad_request
             request_id: 7f3c2a9e-1b4d-4c8e-9a51-2e6d0b8f4c13
             detail: 'invalid value for query parameter "limit"'
+    NotFound:
+      description: Навык или категория отсутствует (`not_found`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Ключ или название категории уже заняты (`conflict`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: Тело запроса превышает 1 МБ (`payload_too_large`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Unprocessable:
       description: |
         Значения параметров недопустимы (`validation_failed`) или курсор
@@ -726,6 +896,81 @@ components:
           format: uuid
         name:
           type: string
+    CreateSkillInput:
+      type: object
+      additionalProperties: false
+      required: [key, name, category_id, scope]
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          nullable: true
+        category_id:
+          type: string
+          format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        scope:
+          $ref: '#/components/schemas/SkillScope'
+        owner_id:
+          description: ID организации или пользователя. Для `system` поле отсутствует или равно `null`.
+          type: string
+          format: uuid
+          nullable: true
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+    PatchSkillInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          description: Значение `null` очищает описание.
+          type: string
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
+          x-omitempty: true
+        category_id:
+          type: string
+          format: uuid
+          x-go-type: googleuuid.UUID
+          x-go-type-import:
+            path: github.com/google/uuid
+            name: googleuuid
+        active:
+          type: boolean
+          description: Значение `false` деактивирует навык, `true` повторно активирует.
+    CreateSkillCategoryInput:
+      type: object
+      additionalProperties: false
+      required: [key, name]
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+        name:
+          type: string
+          minLength: 1
+    PatchSkillCategoryInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
     SkillScope:
       type: string
       enum:
@@ -735,8 +980,8 @@ components:
     Skill:
       type: object
       description: |
-        Навык словаря. В MVP API возвращает только `scope=system`, поэтому
-        поля владельца всегда `null`.
+        Навык словаря. Для `system` поля владельца равны `null`.
+        Для `personal` заполнено `owner_user_id`, для `organization` — `owner_organization_id`.
       required:
         - id
         - key

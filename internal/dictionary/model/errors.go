@@ -2,6 +2,17 @@ package model
 
 import "errors"
 
+// ValidationError описывает недопустимое значение конкретного поля
+type ValidationError struct {
+	Field   string
+	Code    string
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+
+func (e *ValidationError) Unwrap() error { return ErrInvalidArgument }
+
 var (
 	// ErrInvalidArgument — неверные параметры
 	ErrInvalidArgument = errors.New("invalid argument")
