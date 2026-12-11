@@ -18,6 +18,7 @@ type problemError struct {
 	title  string
 	detail string
 	fields []gen.FieldError
+	cause  error
 }
 
 func (e *problemError) Error() string {
@@ -47,7 +48,7 @@ func invalidCursorError() *problemError {
 	}
 }
 
-// handleRequestError отвечает на ошибки разбора query-параметров.
+// handleRequestError reports parameter binding failures.
 func (h *Handler) handleRequestError(w http.ResponseWriter, r *http.Request, err error) {
 	problem := &problemError{
 		status: http.StatusBadRequest,
@@ -66,6 +67,10 @@ func (h *Handler) handleRequestError(w http.ResponseWriter, r *http.Request, err
 			Code:    "invalid_format",
 			Message: "invalid value for query parameter",
 		}}
+		if invalidFormat.ParamName == "id" {
+			problem.detail = "invalid path parameter"
+			problem.fields[0].Message = "id must be a UUID"
+		}
 	case errors.As(err, &required):
 		problem.fields = []gen.FieldError{{
 			Field:   required.ParamName,
@@ -87,6 +92,9 @@ func (h *Handler) handleRequestError(w http.ResponseWriter, r *http.Request, err
 func (h *Handler) handleResponseError(w http.ResponseWriter, r *http.Request, err error) {
 	var problem *problemError
 	if errors.As(err, &problem) {
+		if problem.cause != nil {
+			h.logError(r, problem.cause)
+		}
 		writeProblem(w, r, problem)
 		return
 	}

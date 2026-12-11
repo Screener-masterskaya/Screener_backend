@@ -10,6 +10,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
 )
@@ -26,7 +27,8 @@ const (
 // httpMetrics инструментирует все запросы; передайте nil, чтобы отключить
 // инструментацию.
 // dictionaryService обслуживает /api/v1/skills, /api/v1/skill-categories и
-// /api/v1/fact-types; nil не регистрирует эти маршруты.
+// /api/v1/fact-types; nil отключает эти маршруты.
+// matrixReader enables the JSON matrix catalog when provided.
 //
 // Эндпоинт метрик намеренно НЕ смонтирован здесь: он обслуживается на
 // отдельном адресе (METRICS_ADDR), чтобы не быть доступным на публичном
@@ -37,6 +39,7 @@ func newRouter(
 	webHandler *web.Handler,
 	httpMetrics *metrics.HTTP,
 	dictionaryService api.DictionaryService,
+	matrixReader catalog.Reader,
 ) http.Handler {
 	router := chi.NewRouter()
 
@@ -58,8 +61,8 @@ func newRouter(
 		r.Get("/", okHandler)
 	})
 
-	if dictionaryService != nil {
-		api.New(dictionaryService, log).Register(router)
+	if dictionaryService != nil || matrixReader != nil {
+		api.New(dictionaryService, matrixReader, log).Register(router)
 	}
 	return router
 }

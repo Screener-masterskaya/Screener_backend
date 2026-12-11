@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
 //go:embed templates static
@@ -41,8 +42,9 @@ type navItem struct {
 }
 
 var (
-	homeNav  = navItem{Key: "home", Label: "Главная", Href: "/"}
-	uiKitNav = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
+	homeNav     = navItem{Key: "home", Label: "Главная", Href: "/"}
+	matricesNav = navItem{Key: "matrices", Label: "Библиотека матриц", Href: "/matrices"}
+	uiKitNav    = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
 )
 
 // Options configures the UI.
@@ -50,6 +52,8 @@ type Options struct {
 	// UIKit enables the /ui-kit component showcase and its menu entry.
 	// It is a developer tool and stays off in production.
 	UIKit bool
+	// MatrixReader enables the matrix library when provided.
+	MatrixReader catalog.Reader
 }
 
 // navLink is a navigation entry prepared for the layout.
@@ -68,11 +72,12 @@ type page struct {
 
 // Handler renders the UI pages and serves static files.
 type Handler struct {
-	log    *slog.Logger
-	pages  map[string]*template.Template
-	static http.Handler
-	uiKit  bool
-	nav    []navItem
+	log          *slog.Logger
+	pages        map[string]*template.Template
+	static       http.Handler
+	uiKit        bool
+	nav          []navItem
+	matrixReader catalog.Reader
 }
 
 // New parses all templates once. A broken template fails here, at startup,
@@ -109,16 +114,20 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 	}
 
 	nav := []navItem{homeNav}
+	if opts.MatrixReader != nil {
+		nav = append(nav, matricesNav)
+	}
 	if opts.UIKit {
 		nav = append(nav, uiKitNav)
 	}
 
 	return &Handler{
-		log:    log,
-		pages:  pages,
-		static: http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
-		uiKit:  opts.UIKit,
-		nav:    nav,
+		log:          log,
+		pages:        pages,
+		static:       http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
+		uiKit:        opts.UIKit,
+		nav:          nav,
+		matrixReader: opts.MatrixReader,
 	}, nil
 }
 
@@ -127,6 +136,9 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(securityHeaders)
 		r.Get("/", h.home)
+		if h.matrixReader != nil {
+			r.Get(matricesNav.Href, h.matrices)
+		}
 		if h.uiKit {
 			r.Get("/ui-kit", h.uiKitPage)
 			r.Get("/ui-kit/demo", h.uiKitDemo)
@@ -136,7 +148,11 @@ func (h *Handler) Routes(r chi.Router) {
 }
 
 func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, http.StatusOK, "home", "Главная", nil)
+	var matricesHref string
+	if h.matrixReader != nil {
+		matricesHref = matricesNav.Href
+	}
+	h.render(w, r, http.StatusOK, "home", "Главная", matricesHref)
 }
 
 func (h *Handler) uiKitPage(w http.ResponseWriter, r *http.Request) {

@@ -11,6 +11,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
 )
@@ -30,26 +31,28 @@ type App struct {
 	health *health.Handler
 }
 
-// NewApp инициализирует экземпляр App и настраивает HTTP-сервер с таймаутами из cfg.
-// db проверяется в /readyz. httpMetrics инструментирует все запросы API;
-// передайте nil, чтобы отключить инструментацию.
-// dictionaryService обслуживает публичные эндпоинты словарей; nil отключает их.
-// Ошибка возвращается, если не разбираются шаблоны UI.
+// NewApp configures the HTTP server and checks db in /readyz.
+// Nil disables the corresponding metrics, dictionary API or matrix catalog.
+// It returns an error if the UI templates cannot be parsed.
 func NewApp(
 	cfg *config.Config,
 	log *slog.Logger,
 	db health.Pinger,
 	httpMetrics *metrics.HTTP,
 	dictionaryService api.DictionaryService,
+	matrixReader catalog.Reader,
 ) (*App, error) {
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
-	webHandler, err := web.New(log, web.Options{UIKit: cfg.AppEnv != envProduction})
+	webHandler, err := web.New(log, web.Options{
+		UIKit:        cfg.AppEnv != envProduction,
+		MatrixReader: matrixReader,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
 
-	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService)
+	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader)
 
 	srv := &http.Server{
 		Addr:         cfg.Address,

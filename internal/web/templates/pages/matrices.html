@@ -1,0 +1,41 @@
+{{define "content"}}
+{{template "page-header" dict "Title" .Title}}
+
+{{with .Data}}
+  {{if .Items}}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{range .Items}}
+      <article class="card wrap-anywhere">
+        <h2 class="text-lg font-semibold">{{.Name}}</h2>
+        {{with .Description}}<p class="mt-1 text-sm text-slate-600">{{.}}</p>{{end}}
+
+        {{with .Levels}}
+        <h3 class="mt-3 text-sm font-medium">Уровни</h3>
+        <ul class="mt-1 text-sm text-slate-600" role="list">
+          {{range .}}<li>{{.Key}} · {{.Name}}</li>{{end}}
+        </ul>
+        {{end}}
+
+        <p class="mt-3 text-sm text-slate-600">Требований: {{template "badge" dict "Text" .RequirementsCount}}</p>
+        {{template "matrix-report-action" .}}
+      </article>
+      {{end}}
+    </div>
+  {{else if .FirstHref}}
+    {{template "empty-state" dict "Title" "Больше матриц нет" "Text" "Вернитесь к началу списка, чтобы посмотреть доступные матрицы."}}
+  {{else}}
+    {{template "empty-state" dict "Title" "Пока нет доступных матриц" "Text" "Здесь появятся опубликованные матрицы компетенций."}}
+  {{end}}
+
+  {{if or .FirstHref .NextHref}}
+  <nav class="mt-3 flex flex-wrap gap-2" aria-label="Страницы библиотеки">
+    {{with .FirstHref}}<a class="btn btn-secondary" href="{{.}}">К началу списка</a>{{end}}
+    {{with .NextHref}}<a class="btn btn-primary" href="{{.}}" rel="next">Следующая страница</a>{{end}}
+  </nav>
+  {{end}}
+{{end}}
+{{end}}
+
+{{define "matrix-report-action"}}
+<button type="button" class="mt-3 btn btn-secondary" disabled>Отчёт пока недоступен</button>
+{{end}}
