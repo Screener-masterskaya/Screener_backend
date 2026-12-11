@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -18,7 +19,9 @@ const maxDictionaryBodyBytes = 1 << 20
 func validateDictionaryWrite(schemas DictionaryWriteSchemas) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost && r.Method != http.MethodPatch {
+			route := dictionaryWriteRoute{path: chi.RouteContext(r.Context()).RoutePattern(), method: r.Method}
+			schema := schemas[route]
+			if schema == nil {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -29,12 +32,6 @@ func validateDictionaryWrite(schemas DictionaryWriteSchemas) func(http.Handler) 
 				return
 			}
 
-			route := dictionaryWriteRoute{path: chi.RouteContext(r.Context()).RoutePattern(), method: r.Method}
-			schema := schemas[route]
-			if schema == nil {
-				writeProblem(w, r, &problemError{status: http.StatusInternalServerError, code: "internal", title: "Internal server error"})
-				return
-			}
 			if problem := validateDictionaryBody(schema, r.Method, data); problem != nil {
 				writeProblem(w, r, problem)
 				return
@@ -74,11 +71,20 @@ func validateDictionaryBody(schema *openapi3.Schema, method string, data []byte)
 	}
 
 	if err := schema.VisitJSON(values, openapi3.VisitAsRequest()); err != nil {
+		field := "body"
 		var schemaErr *openapi3.SchemaError
-		if errors.As(err, &schemaErr) && schemaErr.SchemaField == "type" {
-			return badRequest("invalid JSON field type")
+		if errors.As(err, &schemaErr) {
+			if schemaErr.SchemaField == "type" {
+				return badRequest("invalid JSON field type")
+			}
+			if path := schemaErr.JSONPointer(); len(path) != 0 {
+				field = strings.Join(path, ".")
+			}
+			if schemaErr.SchemaField == "required" {
+				return validationError(field, "required", "field is required")
+			}
 		}
-		return validationError("body", "invalid_value", "body does not match the OpenAPI schema")
+		return validationError(field, "invalid_value", "body does not match the OpenAPI schema")
 	}
 	return nil
 }

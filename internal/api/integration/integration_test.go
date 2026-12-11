@@ -286,7 +286,7 @@ func TestDictionaryWrites(t *testing.T) {
 	require.NoError(t, json.Unmarshal(invalidBody.Body.Bytes(), &invalidBodyProblem))
 	require.NotNil(t, invalidBodyProblem.Errors)
 	require.Len(t, *invalidBodyProblem.Errors, 1)
-	require.Equal(t, "body", (*invalidBodyProblem.Errors)[0].Field)
+	require.Equal(t, "active", (*invalidBodyProblem.Errors)[0].Field)
 	write(http.MethodPatch, skillPath, "{\"description\":\"\xff\"}", http.StatusBadRequest)
 	write(http.MethodPatch, skillPath, `{"owner_id":null}`, http.StatusUnprocessableEntity)
 	write(http.MethodPatch, skillPath, `{"description":"`+strings.Repeat("x", 1<<20)+`"}`, http.StatusRequestEntityTooLarge)
