@@ -16,6 +16,10 @@ test:
 lint:
 	go vet ./...
 
+.PHONY: lint-api
+lint-api:
+	go run github.com/daveshanley/vacuum@v0.43.0 lint --no-update-check --ruleset api/vacuum.yaml api/openapi.yaml
+
 # gen перегенерирует внутренний код по OpenAPI-спеке. Сгенерированный файл коммитится.
 .PHONY: gen
 

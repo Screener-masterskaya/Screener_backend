@@ -18,13 +18,22 @@ info:
     Деактивированные навыки по умолчанию скрыты. Чтобы увидеть только их,
     используется `active=false`, чтобы увидеть и активные, и неактивные —
     `active=any`.
+
+    Внешний агент получает контекст трека пользователя: навыки, требования
+    и ранее сохранённые факты за выбранный квартал. Агент сопоставляет
+    новые факты с навыками и требованиями и отправляет их одним запросом.
+    После импорта пользователь может подтвердить или отклонить каждый
+    сохранённый факт.
 servers:
   - url: /
 tags:
   - name: dictionaries
     description: Справочники навыков, категорий и типов фактов
+  - name: Agent
+    description: Контекст роста и импорт фактов.
   - name: matrices
     description: Библиотека опубликованных матриц
+
 paths:
   /api/v1/matrices:
     get:
@@ -192,6 +201,237 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '500':
           $ref: '#/components/responses/Internal'
+  /api/v1/me/growth-context:
+    get:
+      operationId: getGrowthContext
+      tags: [Agent]
+      summary: Получить контекст роста пользователя
+      description: |
+        Контекст относится к активному треку аутентифицированного пользователя.
+        При отсутствии user_matrix_id выбирается единственный доступный активный
+        трек. Если таких треков несколько, ответ 422 содержит available_tracks.
+        Повторите запрос с ID выбранного трека. Если подходящих треков нет,
+        либо явно указанный трек недоступен или архивирован, ответ 404.
+
+        Уровни, компетенции, навыки и требования берутся из версии, закреплённой
+        за треком. Активный трек может оставаться на ранее опубликованной
+        архивной версии. Для сопоставления используйте criterion_text в
+        requirements и сохраните пару override_id / override_revision для POST.
+
+        period, limit и cursor относятся только к существующим фактам в поле
+        evidence. Навыки, сигналы, требования и словарь типов фактов возвращаются
+        целиком. Факты принадлежат пользователю и могут быть связаны с другими
+        треками, поэтому по ним можно обнаружить повтор источника между треками.
+      security:
+        - AgentBearer: []
+      x-required-scopes: ['matrix:read', 'evidence:read']
+      parameters:
+        - name: user_matrix_id
+          in: query
+          description: ID пользовательского трека. Обязателен при нескольких доступных активных треках.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: period
+          in: query
+          description: Вернуть факты, период которых пересекается с этим кварталом.
+          schema:
+            $ref: '#/components/schemas/Quarter'
+          example: 2026-Q3
+        - name: limit
+          in: query
+          description: Размер страницы фактов. Значение выше 200 ограничивается 200.
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+        - name: cursor
+          in: query
+          description: Непрозрачный next_cursor из предыдущего ответа при тех же фильтрах и треке.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Контекст выбранного трека.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrowthContext'
+              examples:
+                quarterlyContext:
+                  $ref: '#/components/examples/QuarterlyContext'
+        '400':
+          $ref: '#/components/responses/AgentBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TrackNotFound'
+        '422':
+          description: validation_failed для недопустимых параметров или необходимости выбрать трек. invalid_cursor для курсора, который нельзя применить.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/GrowthContextProblem'
+              examples:
+                chooseTrack:
+                  summary: У пользователя несколько активных треков
+                  value:
+                    type: /problems/validation-failed
+                    title: Request validation failed
+                    status: 422
+                    code: validation_failed
+                    request_id: 0193b1d0-6f4e-7c2a-9b31-000000000022
+                    errors:
+                      - field: user_matrix_id
+                        code: required
+                        message: Select one of the available tracks.
+                    available_tracks:
+                      - id: 0193b1d0-6f4e-7c2a-9b31-000000000002
+                        matrix_name: Backend Engineer
+                        current_level_name: E3
+                        target_level_name: E4
+                      - id: 0193b1d0-6f4e-7c2a-9b31-000000000014
+                        matrix_name: SRE
+                        current_level_name: Middle
+                        target_level_name: Senior
+        '500':
+          $ref: '#/components/responses/AgentInternal'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+  /api/v1/evidence/batch:
+    post:
+      operationId: importEvidenceBatch
+      tags: [Agent]
+      summary: Импортировать факты за квартал
+      description: |
+        Передайте один period на весь батч и стабильный external_id на каждый
+        факт. Например, 2026-Q3 включает даты с 2026-07-01 по 2026-09-30.
+        Для батча с сопоставлениями скопируйте user_matrix_id из
+        growth-context. Для каждого сопоставления с требованием скопируйте
+        requirement_id, override_id и override_revision. Оба override-поля
+        должны присутствовать. Два null обозначают исходный критерий.
+
+        При наличии requirement_id сервер проверяет требование в закреплённой
+        версии трека, сверяет редакцию критерия и определяет связанный навык.
+        Если переданы skill_key или skill_id, они должны совпасть с этим навыком.
+        При сопоставлении только с навыком поиск по skill_key ограничен навыками
+        выбранной версии. Если ключ неоднозначен, передайте также skill_id из
+        контекста. Если переданы оба поля, сервер проверяет их согласованность.
+        Факты без сопоставлений можно отправить с пустым matches без указания
+        трека.
+
+        После проверки оболочки каждый элемент обрабатывается отдельно. Если
+        у пользователя уже есть факт с переданным корректным external_id,
+        возвращается duplicate без повторной проверки его сопоставлений.
+        Для нового факта сервер проверяет структуру и значения элемента.
+        При отсутствующем или недоступном контексте сопоставление недопустимо.
+        При неоднозначном ключе возвращается invalid с ошибкой
+        ambiguous_skill_key. При несовпадении редакции возвращается invalid
+        с ошибкой stale_criterion. Устаревший критерий требует повторного GET
+        и нового сопоставления перед отправкой с новым Idempotency-Key.
+        Элементы с ошибками и успешно обработанные элементы входят в общий
+        ответ 200. Лимит запроса составляет 100 элементов и 1 МБ.
+
+        После сетевого сбоя повторите то же тело с тем же Idempotency-Key.
+        Отпечаток включает метод, путь и SHA-256 тела. Ключ хранится 24 часа
+        в пределах владельца токена. При повторном импорте в новом запросе
+        дубликат определяется по паре (user_id, external_id) независимо от
+        квартала или трека. Дубликат сохраняет исходный факт, его статус,
+        период, сопоставления и правки пользователя.
+      security:
+        - AgentBearer: []
+      x-required-scopes: ['evidence:write']
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Новый ключ для нового запроса. Для сетевого повтора используйте исходный ключ.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+          example: 5d1f6a0e-8c3b-4f7a-b2e9-0c4d7a1e9b36
+      requestBody:
+        required: true
+        description: Факты за один квартал и контекст их сопоставлений.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvidenceBatchRequest'
+            examples:
+              quarterlyImport:
+                $ref: '#/components/examples/QuarterlyImport'
+              appendixA:
+                $ref: '#/components/examples/AppendixA'
+      responses:
+        '200':
+          description: Результаты в порядке входных элементов. created создаёт факт со статусом suggested. duplicate возвращает ID существующего факта.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            Idempotent-Replayed:
+              description: Возвращается со значением true при воспроизведении сохранённого ответа.
+              schema:
+                type: boolean
+                enum: [true]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceBatchResponse'
+              examples:
+                mixedResult:
+                  $ref: '#/components/examples/MixedBatchResult'
+        '400':
+          $ref: '#/components/responses/BatchBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: idempotency_in_progress, если запрос с этим ключом и тем же телом ещё выполняется.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            Retry-After:
+              description: Число секунд до следующей попытки с тем же ключом и телом.
+              required: true
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AgentProblem'
+        '413':
+          description: payload_too_large, если тело превышает 1 МБ.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AgentProblem'
+        '422':
+          description: validation_failed для недопустимого периода или оболочки батча. idempotency_key_reused для повтора ключа с другим телом.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AgentProblem'
+        '500':
+          $ref: '#/components/responses/AgentInternal'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
 
 components:
   headers:
@@ -268,6 +508,13 @@ components:
         набора фильтров отклоняется с `422 invalid_cursor`.
       schema:
         type: string
+  securitySchemes:
+    AgentBearer:
+      type: http
+      scheme: bearer
+      description: |
+        Агентский токен Screener с префиксом scr_. Обязательные scopes
+        перечислены в x-required-scopes каждой операции.
   responses:
     BadRequest:
       description: Запрос не разбирается из-за некорректного параметра.
@@ -321,6 +568,75 @@ components:
             status: 500
             code: internal
             request_id: 7f3c2a9e-1b4d-4c8e-9a51-2e6d0b8f4c13
+
+    AgentBadRequest:
+      description: bad_request, если параметр имеет неверный тип.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
+    BatchBadRequest:
+      description: bad_request для нечитаемого JSON. idempotency_key_required при отсутствии Idempotency-Key.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
+    Unauthenticated:
+      description: unauthenticated, если токен отсутствует, недействителен или истёк.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        WWW-Authenticate:
+          required: true
+          schema:
+            type: string
+            enum: [Bearer]
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
+    Forbidden:
+      description: insufficient_scope, если у токена нет нужного scope. forbidden, если действие запрещено ролью.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
+    TrackNotFound:
+      description: not_found, если нет подходящего активного трека или запрошенный трек недоступен.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
+    AgentInternal:
+      description: internal, внутренняя ошибка. Для POST ответ 5xx не сохраняется по ключу идемпотентности.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
+    AgentUnavailable:
+      description: unavailable, зависимость недоступна. Запрос можно повторить.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AgentProblem'
     MatrixNotFound:
       description: Матрица отсутствует или недоступна в библиотеке (`not_found`).
       headers:
@@ -339,6 +655,7 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+
   schemas:
     MatrixPage:
       type: object
@@ -611,3 +928,612 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FieldError'
+    UUID:
+      type: string
+      format: uuid
+    NullableUUID:
+      type: string
+      format: uuid
+      nullable: true
+    DictionaryKey:
+      type: string
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+    Quarter:
+      type: string
+      pattern: '^[0-9]{4}-Q[1-4]$'
+      example: 2026-Q3
+    NullableQuarter:
+      type: string
+      pattern: '^[0-9]{4}-Q[1-4]$'
+      nullable: true
+      description: Обозначение квартала при точном совпадении дат. Для произвольного периода null.
+    UnitInterval:
+      type: number
+      minimum: 0
+      maximum: 1
+    OverrideRevision:
+      type: integer
+      minimum: 1
+      nullable: true
+    ExternalID:
+      type: string
+      pattern: '^[a-z][a-z0-9_]*:.+$'
+      description: Стабильный идентификатор факта вида источник:ID, где префикс совпадает с source.
+      example: 'github:company/repo:pr:123'
+    EvidenceSource:
+      type: string
+      enum:
+        [
+          manual,
+          github,
+          gitlab,
+          jira,
+          confluence,
+          linear,
+          ai_import,
+          api,
+          other,
+        ]
+    NullableSourceURL:
+      type: string
+      format: uri
+      nullable: true
+    AgentProblem:
+      type: object
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          example: /problems/validation-failed
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          example: validation_failed
+        request_id:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    GrowthContextProblem:
+      allOf:
+        - $ref: '#/components/schemas/AgentProblem'
+        - type: object
+          properties:
+            available_tracks:
+              type: array
+              minItems: 2
+              description: Только доступные активные треки владельца токена. Поле присутствует, когда нужно выбрать трек.
+              items:
+                $ref: '#/components/schemas/TrackChoice'
+    TrackChoice:
+      type: object
+      required: [id, matrix_name, current_level_name, target_level_name]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        matrix_name:
+          type: string
+        current_level_name:
+          type: string
+        target_level_name:
+          type: string
+    GrowthContext:
+      type: object
+      required:
+        [
+          user,
+          user_matrix_id,
+          matrix,
+          matrix_version,
+          current_level,
+          target_level,
+          competencies,
+          requirements,
+          skills,
+          signals,
+          fact_types,
+          evidence,
+        ]
+      properties:
+        user:
+          $ref: '#/components/schemas/ContextUser'
+        user_matrix_id:
+          $ref: '#/components/schemas/UUID'
+        matrix:
+          $ref: '#/components/schemas/ContextMatrix'
+        matrix_version:
+          $ref: '#/components/schemas/ContextMatrixVersion'
+        current_level:
+          $ref: '#/components/schemas/ContextLevel'
+        target_level:
+          $ref: '#/components/schemas/ContextLevel'
+        competencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Competency'
+        requirements:
+          type: array
+          description: Требования текущего и целевого уровней выбранного трека.
+          items:
+            $ref: '#/components/schemas/ContextRequirement'
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContextSkill'
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContextSignal'
+        fact_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContextFactType'
+        evidence:
+          $ref: '#/components/schemas/EvidencePage'
+    ContextUser:
+      type: object
+      required: [id, display_name]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        display_name:
+          type: string
+    ContextMatrix:
+      type: object
+      required: [id, name, description]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+    ContextMatrixVersion:
+      type: object
+      required: [id, version_no, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        version_no:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [published, archived]
+    ContextLevel:
+      type: object
+      required: [id, key, name, description, order]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        key:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        order:
+          type: integer
+    Competency:
+      type: object
+      required: [id, name, weight, order]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        weight:
+          $ref: '#/components/schemas/UnitInterval'
+        order:
+          type: integer
+    ContextSkill:
+      type: object
+      required: [id, key, name, description, scope, group_id, active]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        key:
+          $ref: '#/components/schemas/DictionaryKey'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        scope:
+          type: string
+          enum: [system, organization, personal]
+        group_id:
+          $ref: '#/components/schemas/UUID'
+        active:
+          type: boolean
+          description: Участие навыка в закреплённой версии.
+    ContextRequirement:
+      type: object
+      required:
+        [
+          id,
+          skill_id,
+          level_id,
+          description,
+          criterion_text,
+          override_id,
+          override_revision,
+          required,
+          critical,
+          weight,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        skill_id:
+          $ref: '#/components/schemas/UUID'
+        level_id:
+          $ref: '#/components/schemas/UUID'
+        description:
+          type: string
+          description: Исходный текст требования.
+        criterion_text:
+          type: string
+          description: Формулировка для сопоставления с учётом действующей личной правки.
+        override_id:
+          $ref: '#/components/schemas/NullableUUID'
+        override_revision:
+          $ref: '#/components/schemas/OverrideRevision'
+        required:
+          type: boolean
+        critical:
+          type: boolean
+        weight:
+          $ref: '#/components/schemas/UnitInterval'
+    ContextSignal:
+      type: object
+      required: [id, skill_id, description]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        skill_id:
+          $ref: '#/components/schemas/UUID'
+        description:
+          type: string
+    ContextFactType:
+      type: object
+      required: [key, name]
+      properties:
+        key:
+          $ref: '#/components/schemas/DictionaryKey'
+        name:
+          type: string
+    EvidencePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          description: Факты в порядке created_at DESC, id DESC.
+          items:
+            $ref: '#/components/schemas/ContextEvidence'
+        next_cursor:
+          type: string
+          nullable: true
+    ContextEvidence:
+      type: object
+      required:
+        [
+          id,
+          external_id,
+          title,
+          description,
+          fact_type,
+          period,
+          period_from,
+          period_to,
+          source,
+          source_url,
+          status,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        external_id:
+          type: string
+          nullable: true
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        fact_type:
+          $ref: '#/components/schemas/DictionaryKey'
+        period:
+          $ref: '#/components/schemas/NullableQuarter'
+        period_from:
+          type: string
+          format: date
+        period_to:
+          type: string
+          format: date
+        source:
+          $ref: '#/components/schemas/EvidenceSource'
+        source_url:
+          $ref: '#/components/schemas/NullableSourceURL'
+        status:
+          type: string
+          enum: [suggested, accepted, edited, rejected]
+    EvidenceBatchRequest:
+      type: object
+      required: [period, items]
+      properties:
+        period:
+          $ref: '#/components/schemas/Quarter'
+        user_matrix_id:
+          description: Трек из growth-context. Проверяется при обработке каждого элемента с сопоставлениями.
+          allOf:
+            - $ref: '#/components/schemas/UUID'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/EvidenceBatchItem'
+    EvidenceBatchItem:
+      type: object
+      required: [external_id, title, fact_type, source, matches]
+      properties:
+        external_id:
+          $ref: '#/components/schemas/ExternalID'
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          nullable: true
+        fact_type:
+          description: Ключ типа факта из fact_types.
+          allOf:
+            - $ref: '#/components/schemas/DictionaryKey'
+        source:
+          $ref: '#/components/schemas/EvidenceSource'
+        source_url:
+          $ref: '#/components/schemas/NullableSourceURL'
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidenceMatchInput'
+    EvidenceMatchInput:
+      type: object
+      description: Для requirement_id передайте обе части редакции критерия. Оба null означают исходный критерий без личной правки.
+      required: [confidence, reason]
+      anyOf:
+        - required: [requirement_id]
+        - required: [skill_key]
+        - required: [skill_id]
+      properties:
+        skill_key:
+          $ref: '#/components/schemas/DictionaryKey'
+        skill_id:
+          $ref: '#/components/schemas/UUID'
+        requirement_id:
+          $ref: '#/components/schemas/UUID'
+        override_id:
+          $ref: '#/components/schemas/NullableUUID'
+        override_revision:
+          $ref: '#/components/schemas/OverrideRevision'
+        confidence:
+          $ref: '#/components/schemas/UnitInterval'
+        reason:
+          type: string
+          minLength: 1
+    EvidenceBatchResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/StoredEvidenceResult'
+              - $ref: '#/components/schemas/InvalidEvidenceResult'
+    StoredEvidenceResult:
+      type: object
+      required: [external_id, status, evidence_id]
+      properties:
+        external_id:
+          $ref: '#/components/schemas/ExternalID'
+        status:
+          type: string
+          enum: [created, duplicate]
+        evidence_id:
+          $ref: '#/components/schemas/UUID'
+    InvalidEvidenceResult:
+      type: object
+      required: [external_id, status, errors]
+      properties:
+        external_id:
+          type: string
+          nullable: true
+          description: Исходное строковое значение, если его удалось прочитать. Иначе null.
+        status:
+          type: string
+          enum: [invalid]
+        errors:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+  examples:
+    QuarterlyContext:
+      summary: Контекст Backend Engineer для импорта за 2026-Q3
+      value:
+        user:
+          id: 0193b1d0-6f4e-7c2a-9b31-000000000001
+          display_name: Анна
+        user_matrix_id: 0193b1d0-6f4e-7c2a-9b31-000000000002
+        matrix:
+          id: 0193b1d0-6f4e-7c2a-9b31-000000000003
+          name: Backend Engineer
+          description: null
+        matrix_version:
+          id: 0193b1d0-6f4e-7c2a-9b31-000000000004
+          version_no: 1
+          status: published
+        current_level:
+          id: 0193b1d0-6f4e-7c2a-9b31-000000000005
+          key: E3
+          name: E3
+          description: null
+          order: 3
+        target_level:
+          id: 0193b1d0-6f4e-7c2a-9b31-000000000006
+          key: E4
+          name: E4
+          description: null
+          order: 4
+        competencies:
+          - id: 0193b1d0-6f4e-7c2a-9b31-000000000007
+            name: Architecture
+            weight: 1
+            order: 1
+        requirements:
+          - id: 0193b1d0-6f4e-7c2a-9b31-000000000009
+            skill_id: 0193b1d0-6f4e-7c2a-9b31-000000000008
+            level_id: 0193b1d0-6f4e-7c2a-9b31-000000000006
+            description: Проектирует сервисы уровня команды и аргументирует решения.
+            criterion_text: Проектирует сервисы уровня команды и аргументирует решения.
+            override_id: null
+            override_revision: null
+            required: true
+            critical: false
+            weight: 1
+        skills:
+          - id: 0193b1d0-6f4e-7c2a-9b31-000000000008
+            key: system-design
+            name: System Design
+            description: Проектирование сервисов.
+            scope: system
+            group_id: 0193b1d0-6f4e-7c2a-9b31-000000000007
+            active: true
+          - id: 0193b1d0-6f4e-7c2a-9b31-000000000015
+            key: system-design
+            name: System Design for Billing
+            description: Проектирование сервисов биллинга.
+            scope: organization
+            group_id: 0193b1d0-6f4e-7c2a-9b31-000000000007
+            active: true
+        signals:
+          - id: 0193b1d0-6f4e-7c2a-9b31-000000000010
+            skill_id: 0193b1d0-6f4e-7c2a-9b31-000000000008
+            description: Описывает альтернативы и обосновывает выбор архитектуры в ADR.
+        fact_types:
+          - key: architecture-decision
+            name: Architecture Decision
+          - key: code-review
+            name: Code Review
+        evidence:
+          items:
+            - id: 0193b1d0-6f4e-7c2a-9b31-000000000011
+              external_id: 'github:company/repo:pr:98'
+              title: Ревью outbox
+              description: null
+              fact_type: code-review
+              period: 2026-Q3
+              period_from: '2026-07-01'
+              period_to: '2026-09-30'
+              source: github
+              source_url: https://github.com/company/repo/pull/98
+              status: accepted
+          next_cursor: null
+    AppendixA:
+      summary: Payload приложения A с конкретными URL и UUID
+      description: |
+        Пример формы тела из ТЗ. Для выполнения импорта со связью с требованием
+        добавьте трек и редакцию критерия, как показано в quarterlyImport.
+      value:
+        period: 2026-Q3
+        items:
+          - external_id: 'github:company/repo:pr:123'
+            title: Спроектировал event-driven migration billing-service
+            description: Разработал схему взаимодействия сервисов и описал trade-offs.
+            fact_type: architecture-decision
+            source: github
+            source_url: https://github.com/company/repo/pull/123
+            matches:
+              - skill_key: system-design
+                requirement_id: 0193b1d0-6f4e-7c2a-9b31-000000000009
+                confidence: 0.94
+                reason: Факт демонстрирует самостоятельное проектирование межсервисного взаимодействия.
+    QuarterlyImport:
+      summary: Импорт после получения контекста с примером частичного успеха
+      value:
+        period: 2026-Q3
+        user_matrix_id: 0193b1d0-6f4e-7c2a-9b31-000000000002
+        items:
+          - external_id: 'github:company/repo:pr:123'
+            title: Спроектировал event-driven migration billing-service
+            description: Разработал схему взаимодействия сервисов и описал trade-offs.
+            fact_type: architecture-decision
+            source: github
+            source_url: https://github.com/company/repo/pull/123
+            matches:
+              - skill_key: system-design
+                requirement_id: 0193b1d0-6f4e-7c2a-9b31-000000000009
+                override_id: null
+                override_revision: null
+                confidence: 0.94
+                reason: Факт демонстрирует самостоятельное проектирование межсервисного взаимодействия.
+          - external_id: 'github:company/repo:pr:98'
+            title: Ревью outbox
+            fact_type: code-review
+            source: github
+            matches: []
+          - external_id: 'jira:BILL-77'
+            title: Согласовал границы биллинга
+            fact_type: architecture-decision
+            source: jira
+            matches:
+              - skill_key: system-design
+                confidence: 0.81
+                reason: Факт описывает выбор границ ответственности сервисов.
+          - external_id: 'jira:BILL-78'
+            title: Спроектировал повторную обработку платежей
+            fact_type: architecture-decision
+            source: jira
+            matches:
+              - skill_key: system-design
+                skill_id: 0193b1d0-6f4e-7c2a-9b31-000000000015
+                confidence: 0.88
+                reason: Факт описывает принятое архитектурное решение в биллинге.
+    MixedBatchResult:
+      summary: Результат запроса quarterlyImport
+      value:
+        items:
+          - external_id: 'github:company/repo:pr:123'
+            status: created
+            evidence_id: 0193b1d0-6f4e-7c2a-9b31-000000000012
+          - external_id: 'github:company/repo:pr:98'
+            status: duplicate
+            evidence_id: 0193b1d0-6f4e-7c2a-9b31-000000000011
+          - external_id: 'jira:BILL-77'
+            status: invalid
+            errors:
+              - field: items[2].matches[0].skill_key
+                code: ambiguous_skill_key
+                message: Provide the skill_id from the growth context.
+          - external_id: 'jira:BILL-78'
+            status: created
+            evidence_id: 0193b1d0-6f4e-7c2a-9b31-000000000016

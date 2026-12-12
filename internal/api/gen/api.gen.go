@@ -6,9 +6,11 @@ package gen
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -17,21 +19,156 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ContextEvidenceStatus.
+const (
+	Accepted  ContextEvidenceStatus = "accepted"
+	Edited    ContextEvidenceStatus = "edited"
+	Rejected  ContextEvidenceStatus = "rejected"
+	Suggested ContextEvidenceStatus = "suggested"
+)
+
+// Valid indicates whether the value is a known member of the ContextEvidenceStatus enum.
+func (e ContextEvidenceStatus) Valid() bool {
+	switch e {
+	case Accepted:
+		return true
+	case Edited:
+		return true
+	case Rejected:
+		return true
+	case Suggested:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContextMatrixVersionStatus.
+const (
+	Archived  ContextMatrixVersionStatus = "archived"
+	Published ContextMatrixVersionStatus = "published"
+)
+
+// Valid indicates whether the value is a known member of the ContextMatrixVersionStatus enum.
+func (e ContextMatrixVersionStatus) Valid() bool {
+	switch e {
+	case Archived:
+		return true
+	case Published:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContextSkillScope.
+const (
+	ContextSkillScopeOrganization ContextSkillScope = "organization"
+	ContextSkillScopePersonal     ContextSkillScope = "personal"
+	ContextSkillScopeSystem       ContextSkillScope = "system"
+)
+
+// Valid indicates whether the value is a known member of the ContextSkillScope enum.
+func (e ContextSkillScope) Valid() bool {
+	switch e {
+	case ContextSkillScopeOrganization:
+		return true
+	case ContextSkillScopePersonal:
+		return true
+	case ContextSkillScopeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvidenceSource.
+const (
+	AiImport   EvidenceSource = "ai_import"
+	Api        EvidenceSource = "api"
+	Confluence EvidenceSource = "confluence"
+	Github     EvidenceSource = "github"
+	Gitlab     EvidenceSource = "gitlab"
+	Jira       EvidenceSource = "jira"
+	Linear     EvidenceSource = "linear"
+	Manual     EvidenceSource = "manual"
+	Other      EvidenceSource = "other"
+)
+
+// Valid indicates whether the value is a known member of the EvidenceSource enum.
+func (e EvidenceSource) Valid() bool {
+	switch e {
+	case AiImport:
+		return true
+	case Api:
+		return true
+	case Confluence:
+		return true
+	case Github:
+		return true
+	case Gitlab:
+		return true
+	case Jira:
+		return true
+	case Linear:
+		return true
+	case Manual:
+		return true
+	case Other:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvalidEvidenceResultStatus.
+const (
+	Invalid InvalidEvidenceResultStatus = "invalid"
+)
+
+// Valid indicates whether the value is a known member of the InvalidEvidenceResultStatus enum.
+func (e InvalidEvidenceResultStatus) Valid() bool {
+	switch e {
+	case Invalid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SkillScope.
 const (
-	Organization SkillScope = "organization"
-	Personal     SkillScope = "personal"
-	System       SkillScope = "system"
+	SkillScopeOrganization SkillScope = "organization"
+	SkillScopePersonal     SkillScope = "personal"
+	SkillScopeSystem       SkillScope = "system"
 )
 
 // Valid indicates whether the value is a known member of the SkillScope enum.
 func (e SkillScope) Valid() bool {
 	switch e {
-	case Organization:
+	case SkillScopeOrganization:
 		return true
-	case Personal:
+	case SkillScopePersonal:
 		return true
-	case System:
+	case SkillScopeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StoredEvidenceResultStatus.
+const (
+	Created   StoredEvidenceResultStatus = "created"
+	Duplicate StoredEvidenceResultStatus = "duplicate"
+)
+
+// Valid indicates whether the value is a known member of the StoredEvidenceResultStatus enum.
+func (e StoredEvidenceResultStatus) Valid() bool {
+	switch e {
+	case Created:
+		return true
+	case Duplicate:
 		return true
 	default:
 		return false
@@ -80,11 +217,208 @@ func (e ListSkillsParamsActive) Valid() bool {
 	}
 }
 
+// AgentProblem defines model for AgentProblem.
+type AgentProblem struct {
+	// Code Example: validation_failed
+	Code      string        `json:"code"`
+	Detail    *string       `json:"detail,omitempty"`
+	Errors    *[]FieldError `json:"errors,omitempty"`
+	Instance  *string       `json:"instance,omitempty"`
+	RequestId string        `json:"request_id"`
+	Status    int           `json:"status"`
+	Title     string        `json:"title"`
+
+	// Type Example: /problems/validation-failed
+	Type string `json:"type"`
+}
+
+// Competency defines model for Competency.
+type Competency struct {
+	Id     UUID         `json:"id"`
+	Name   string       `json:"name"`
+	Order  int          `json:"order"`
+	Weight UnitInterval `json:"weight"`
+}
+
 // CompetencyGroup defines model for CompetencyGroup.
 type CompetencyGroup struct {
 	Id   openapi_types.UUID `json:"id"`
 	Name string             `json:"name"`
 }
+
+// ContextEvidence defines model for ContextEvidence.
+type ContextEvidence struct {
+	Description *string       `json:"description"`
+	ExternalId  *string       `json:"external_id"`
+	FactType    DictionaryKey `json:"fact_type"`
+	Id          UUID          `json:"id"`
+
+	// Period Обозначение квартала при точном совпадении дат. Для произвольного периода null.
+	Period     *NullableQuarter      `json:"period"`
+	PeriodFrom openapi_types.Date    `json:"period_from"`
+	PeriodTo   openapi_types.Date    `json:"period_to"`
+	Source     EvidenceSource        `json:"source"`
+	SourceUrl  *NullableSourceURL    `json:"source_url"`
+	Status     ContextEvidenceStatus `json:"status"`
+	Title      string                `json:"title"`
+}
+
+// ContextEvidenceStatus defines model for ContextEvidence.Status.
+type ContextEvidenceStatus string
+
+// ContextFactType defines model for ContextFactType.
+type ContextFactType struct {
+	Key  DictionaryKey `json:"key"`
+	Name string        `json:"name"`
+}
+
+// ContextLevel defines model for ContextLevel.
+type ContextLevel struct {
+	Description *string `json:"description"`
+	Id          UUID    `json:"id"`
+	Key         string  `json:"key"`
+	Name        string  `json:"name"`
+	Order       int     `json:"order"`
+}
+
+// ContextMatrix defines model for ContextMatrix.
+type ContextMatrix struct {
+	Description *string `json:"description"`
+	Id          UUID    `json:"id"`
+	Name        string  `json:"name"`
+}
+
+// ContextMatrixVersion defines model for ContextMatrixVersion.
+type ContextMatrixVersion struct {
+	Id        UUID                       `json:"id"`
+	Status    ContextMatrixVersionStatus `json:"status"`
+	VersionNo int                        `json:"version_no"`
+}
+
+// ContextMatrixVersionStatus defines model for ContextMatrixVersion.Status.
+type ContextMatrixVersionStatus string
+
+// ContextRequirement defines model for ContextRequirement.
+type ContextRequirement struct {
+	// CriterionText Формулировка для сопоставления с учётом действующей личной правки.
+	CriterionText string `json:"criterion_text"`
+	Critical      bool   `json:"critical"`
+
+	// Description Исходный текст требования.
+	Description      string            `json:"description"`
+	Id               UUID              `json:"id"`
+	LevelId          UUID              `json:"level_id"`
+	OverrideId       *NullableUUID     `json:"override_id"`
+	OverrideRevision *OverrideRevision `json:"override_revision"`
+	Required         bool              `json:"required"`
+	SkillId          UUID              `json:"skill_id"`
+	Weight           UnitInterval      `json:"weight"`
+}
+
+// ContextSignal defines model for ContextSignal.
+type ContextSignal struct {
+	Description string `json:"description"`
+	Id          UUID   `json:"id"`
+	SkillId     UUID   `json:"skill_id"`
+}
+
+// ContextSkill defines model for ContextSkill.
+type ContextSkill struct {
+	// Active Участие навыка в закреплённой версии.
+	Active      bool              `json:"active"`
+	Description *string           `json:"description"`
+	GroupId     UUID              `json:"group_id"`
+	Id          UUID              `json:"id"`
+	Key         DictionaryKey     `json:"key"`
+	Name        string            `json:"name"`
+	Scope       ContextSkillScope `json:"scope"`
+}
+
+// ContextSkillScope defines model for ContextSkill.Scope.
+type ContextSkillScope string
+
+// ContextUser defines model for ContextUser.
+type ContextUser struct {
+	DisplayName string `json:"display_name"`
+	Id          UUID   `json:"id"`
+}
+
+// DictionaryKey defines model for DictionaryKey.
+type DictionaryKey = string
+
+// EvidenceBatchItem defines model for EvidenceBatchItem.
+type EvidenceBatchItem struct {
+	Description *string `json:"description"`
+
+	// ExternalId Стабильный идентификатор факта вида источник:ID, где префикс совпадает с source.
+	//
+	// Example: github:company/repo:pr:123
+	ExternalId ExternalID `json:"external_id"`
+
+	// FactType Ключ типа факта из fact_types.
+	FactType  DictionaryKey        `json:"fact_type"`
+	Matches   []EvidenceMatchInput `json:"matches"`
+	Source    EvidenceSource       `json:"source"`
+	SourceUrl *NullableSourceURL   `json:"source_url"`
+	Title     string               `json:"title"`
+}
+
+// EvidenceBatchRequest defines model for EvidenceBatchRequest.
+type EvidenceBatchRequest struct {
+	Items []EvidenceBatchItem `json:"items"`
+
+	// Period Example: 2026-Q3
+	Period Quarter `json:"period"`
+
+	// UserMatrixId Трек из growth-context. Проверяется при обработке каждого элемента с сопоставлениями.
+	UserMatrixId *UUID `json:"user_matrix_id,omitempty"`
+}
+
+// EvidenceBatchResponse defines model for EvidenceBatchResponse.
+type EvidenceBatchResponse struct {
+	Items []EvidenceBatchResponse_Items_Item `json:"items"`
+}
+
+// EvidenceBatchResponse_Items_Item defines model for EvidenceBatchResponse.items.Item.
+type EvidenceBatchResponse_Items_Item struct {
+	union json.RawMessage
+}
+
+// EvidenceMatchInput Для requirement_id передайте обе части редакции критерия. Оба null означают исходный критерий без личной правки.
+type EvidenceMatchInput struct {
+	Confidence       UnitInterval      `json:"confidence"`
+	OverrideId       *NullableUUID     `json:"override_id"`
+	OverrideRevision *OverrideRevision `json:"override_revision"`
+	Reason           string            `json:"reason"`
+	RequirementId    *UUID             `json:"requirement_id,omitempty"`
+	SkillId          *UUID             `json:"skill_id,omitempty"`
+	SkillKey         *DictionaryKey    `json:"skill_key,omitempty"`
+	union            json.RawMessage
+}
+
+// EvidenceMatchInput0 defines model for EvidenceMatchInput.0.
+type EvidenceMatchInput0 = any
+
+// EvidenceMatchInput1 defines model for EvidenceMatchInput.1.
+type EvidenceMatchInput1 = any
+
+// EvidenceMatchInput2 defines model for EvidenceMatchInput.2.
+type EvidenceMatchInput2 = any
+
+// EvidencePage defines model for EvidencePage.
+type EvidencePage struct {
+	// Items Факты в порядке created_at DESC, id DESC.
+	Items      []ContextEvidence `json:"items"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+// EvidenceSource defines model for EvidenceSource.
+type EvidenceSource string
+
+// ExternalID Стабильный идентификатор факта вида источник:ID, где префикс совпадает с source.
+//
+// Example: github:company/repo:pr:123
+type ExternalID = string
 
 // FactType defines model for FactType.
 type FactType struct {
@@ -114,6 +448,54 @@ type FieldError struct {
 	// Message Человекочитаемое пояснение
 	Message string `json:"message"`
 }
+
+// GrowthContext defines model for GrowthContext.
+type GrowthContext struct {
+	Competencies  []Competency         `json:"competencies"`
+	CurrentLevel  ContextLevel         `json:"current_level"`
+	Evidence      EvidencePage         `json:"evidence"`
+	FactTypes     []ContextFactType    `json:"fact_types"`
+	Matrix        ContextMatrix        `json:"matrix"`
+	MatrixVersion ContextMatrixVersion `json:"matrix_version"`
+
+	// Requirements Требования текущего и целевого уровней выбранного трека.
+	Requirements []ContextRequirement `json:"requirements"`
+	Signals      []ContextSignal      `json:"signals"`
+	Skills       []ContextSkill       `json:"skills"`
+	TargetLevel  ContextLevel         `json:"target_level"`
+	User         ContextUser          `json:"user"`
+	UserMatrixId UUID                 `json:"user_matrix_id"`
+}
+
+// GrowthContextProblem defines model for GrowthContextProblem.
+type GrowthContextProblem struct {
+	// AvailableTracks Только доступные активные треки владельца токена. Поле присутствует, когда нужно выбрать трек.
+	AvailableTracks *[]TrackChoice `json:"available_tracks,omitempty"`
+
+	// Code Example: validation_failed
+	Code      string        `json:"code"`
+	Detail    *string       `json:"detail,omitempty"`
+	Errors    *[]FieldError `json:"errors,omitempty"`
+	Instance  *string       `json:"instance,omitempty"`
+	RequestId string        `json:"request_id"`
+	Status    int           `json:"status"`
+	Title     string        `json:"title"`
+
+	// Type Example: /problems/validation-failed
+	Type string `json:"type"`
+}
+
+// InvalidEvidenceResult defines model for InvalidEvidenceResult.
+type InvalidEvidenceResult struct {
+	Errors []FieldError `json:"errors"`
+
+	// ExternalId Исходное строковое значение, если его удалось прочитать. Иначе null.
+	ExternalId *string                     `json:"external_id"`
+	Status     InvalidEvidenceResultStatus `json:"status"`
+}
+
+// InvalidEvidenceResultStatus defines model for InvalidEvidenceResult.Status.
+type InvalidEvidenceResultStatus string
 
 // MatrixDetail defines model for MatrixDetail.
 type MatrixDetail struct {
@@ -156,6 +538,18 @@ type MatrixSummary struct {
 	Name        string             `json:"name"`
 }
 
+// NullableQuarter Обозначение квартала при точном совпадении дат. Для произвольного периода null.
+type NullableQuarter = string
+
+// NullableSourceURL defines model for NullableSourceURL.
+type NullableSourceURL = string
+
+// NullableUUID defines model for NullableUUID.
+type NullableUUID = openapi_types.UUID
+
+// OverrideRevision defines model for OverrideRevision.
+type OverrideRevision = int
+
 // Problem RFC 9457 Problem Details с расширениями API
 type Problem struct {
 	// Code Стабильный машинный код
@@ -174,6 +568,9 @@ type Problem struct {
 	// Example: /problems/validation-failed
 	Type string `json:"type"`
 }
+
+// Quarter Example: 2026-Q3
+type Quarter = string
 
 // Skill Навык словаря. В MVP API возвращает только `scope=system`, поэтому
 // поля владельца всегда `null`.
@@ -221,6 +618,34 @@ type SkillList struct {
 // SkillScope defines model for SkillScope.
 type SkillScope string
 
+// StoredEvidenceResult defines model for StoredEvidenceResult.
+type StoredEvidenceResult struct {
+	EvidenceId UUID `json:"evidence_id"`
+
+	// ExternalId Стабильный идентификатор факта вида источник:ID, где префикс совпадает с source.
+	//
+	// Example: github:company/repo:pr:123
+	ExternalId ExternalID                 `json:"external_id"`
+	Status     StoredEvidenceResultStatus `json:"status"`
+}
+
+// StoredEvidenceResultStatus defines model for StoredEvidenceResult.Status.
+type StoredEvidenceResultStatus string
+
+// TrackChoice defines model for TrackChoice.
+type TrackChoice struct {
+	CurrentLevelName string `json:"current_level_name"`
+	Id               UUID   `json:"id"`
+	MatrixName       string `json:"matrix_name"`
+	TargetLevelName  string `json:"target_level_name"`
+}
+
+// UUID defines model for UUID.
+type UUID = openapi_types.UUID
+
+// UnitInterval defines model for UnitInterval.
+type UnitInterval = float32
+
 // Active defines model for Active.
 type Active string
 
@@ -239,14 +664,35 @@ type Scope = SkillScope
 // Search defines model for Search.
 type Search = string
 
+// AgentBadRequest defines model for AgentBadRequest.
+type AgentBadRequest = AgentProblem
+
+// AgentInternal defines model for AgentInternal.
+type AgentInternal = AgentProblem
+
+// AgentUnavailable defines model for AgentUnavailable.
+type AgentUnavailable = AgentProblem
+
 // BadRequest RFC 9457 Problem Details с расширениями API
 type BadRequest = Problem
+
+// BatchBadRequest defines model for BatchBadRequest.
+type BatchBadRequest = AgentProblem
+
+// Forbidden defines model for Forbidden.
+type Forbidden = AgentProblem
 
 // Internal RFC 9457 Problem Details с расширениями API
 type Internal = Problem
 
 // MatrixNotFound RFC 9457 Problem Details с расширениями API
 type MatrixNotFound = Problem
+
+// TrackNotFound defines model for TrackNotFound.
+type TrackNotFound = AgentProblem
+
+// Unauthenticated defines model for Unauthenticated.
+type Unauthenticated = AgentProblem
 
 // Unavailable RFC 9457 Problem Details с расширениями API
 type Unavailable = Problem
@@ -327,6 +773,325 @@ type ListSkillsParams struct {
 
 // ListSkillsParamsActive defines parameters for ListSkills.
 type ListSkillsParamsActive string
+
+// AsStoredEvidenceResult returns the union data inside the EvidenceBatchResponse_Items_Item as a StoredEvidenceResult
+func (t EvidenceBatchResponse_Items_Item) AsStoredEvidenceResult() (StoredEvidenceResult, error) {
+	var body StoredEvidenceResult
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromStoredEvidenceResult overwrites any union data inside the EvidenceBatchResponse_Items_Item as the provided StoredEvidenceResult
+func (t *EvidenceBatchResponse_Items_Item) FromStoredEvidenceResult(v StoredEvidenceResult) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeStoredEvidenceResult performs a merge with any union data inside the EvidenceBatchResponse_Items_Item, using the provided StoredEvidenceResult
+func (t *EvidenceBatchResponse_Items_Item) MergeStoredEvidenceResult(v StoredEvidenceResult) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsInvalidEvidenceResult returns the union data inside the EvidenceBatchResponse_Items_Item as a InvalidEvidenceResult
+func (t EvidenceBatchResponse_Items_Item) AsInvalidEvidenceResult() (InvalidEvidenceResult, error) {
+	var body InvalidEvidenceResult
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInvalidEvidenceResult overwrites any union data inside the EvidenceBatchResponse_Items_Item as the provided InvalidEvidenceResult
+func (t *EvidenceBatchResponse_Items_Item) FromInvalidEvidenceResult(v InvalidEvidenceResult) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeInvalidEvidenceResult performs a merge with any union data inside the EvidenceBatchResponse_Items_Item, using the provided InvalidEvidenceResult
+func (t *EvidenceBatchResponse_Items_Item) MergeInvalidEvidenceResult(v InvalidEvidenceResult) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t EvidenceBatchResponse_Items_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *EvidenceBatchResponse_Items_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// adoptUnion reconciles EvidenceMatchInput's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *EvidenceMatchInput) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["confidence"]; found {
+		var old, next UnitInterval
+		unchanged := runtime.JSONUnmarshal(held["confidence"], &old) == nil && reflect.DeepEqual(old, t.Confidence)
+		current := reflect.ValueOf(t.Confidence)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Confidence = next
+		}
+	}
+	if raw, found := object["reason"]; found {
+		var old, next string
+		unchanged := runtime.JSONUnmarshal(held["reason"], &old) == nil && reflect.DeepEqual(old, t.Reason)
+		current := reflect.ValueOf(t.Reason)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Reason = next
+		}
+	}
+}
+
+// AsEvidenceMatchInput0 returns the union data inside the EvidenceMatchInput as a EvidenceMatchInput0
+func (t EvidenceMatchInput) AsEvidenceMatchInput0() (EvidenceMatchInput0, error) {
+	var body EvidenceMatchInput0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEvidenceMatchInput0 overwrites any union data inside the EvidenceMatchInput as the provided EvidenceMatchInput0
+func (t *EvidenceMatchInput) FromEvidenceMatchInput0(v EvidenceMatchInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeEvidenceMatchInput0 performs a merge with any union data inside the EvidenceMatchInput, using the provided EvidenceMatchInput0
+func (t *EvidenceMatchInput) MergeEvidenceMatchInput0(v EvidenceMatchInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsEvidenceMatchInput1 returns the union data inside the EvidenceMatchInput as a EvidenceMatchInput1
+func (t EvidenceMatchInput) AsEvidenceMatchInput1() (EvidenceMatchInput1, error) {
+	var body EvidenceMatchInput1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEvidenceMatchInput1 overwrites any union data inside the EvidenceMatchInput as the provided EvidenceMatchInput1
+func (t *EvidenceMatchInput) FromEvidenceMatchInput1(v EvidenceMatchInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeEvidenceMatchInput1 performs a merge with any union data inside the EvidenceMatchInput, using the provided EvidenceMatchInput1
+func (t *EvidenceMatchInput) MergeEvidenceMatchInput1(v EvidenceMatchInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsEvidenceMatchInput2 returns the union data inside the EvidenceMatchInput as a EvidenceMatchInput2
+func (t EvidenceMatchInput) AsEvidenceMatchInput2() (EvidenceMatchInput2, error) {
+	var body EvidenceMatchInput2
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEvidenceMatchInput2 overwrites any union data inside the EvidenceMatchInput as the provided EvidenceMatchInput2
+func (t *EvidenceMatchInput) FromEvidenceMatchInput2(v EvidenceMatchInput2) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeEvidenceMatchInput2 performs a merge with any union data inside the EvidenceMatchInput, using the provided EvidenceMatchInput2
+func (t *EvidenceMatchInput) MergeEvidenceMatchInput2(v EvidenceMatchInput2) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t EvidenceMatchInput) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["confidence"], err = runtime.JSONMarshal(t.Confidence)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'confidence': %w", err)
+	}
+
+	if t.OverrideId != nil {
+		object["override_id"], err = runtime.JSONMarshal(t.OverrideId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'override_id': %w", err)
+		}
+	}
+
+	if t.OverrideRevision != nil {
+		object["override_revision"], err = runtime.JSONMarshal(t.OverrideRevision)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'override_revision': %w", err)
+		}
+	}
+
+	object["reason"], err = runtime.JSONMarshal(t.Reason)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'reason': %w", err)
+	}
+
+	if t.RequirementId != nil {
+		object["requirement_id"], err = runtime.JSONMarshal(t.RequirementId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'requirement_id': %w", err)
+		}
+	}
+
+	if t.SkillId != nil {
+		object["skill_id"], err = runtime.JSONMarshal(t.SkillId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'skill_id': %w", err)
+		}
+	}
+
+	if t.SkillKey != nil {
+		object["skill_key"], err = runtime.JSONMarshal(t.SkillKey)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'skill_key': %w", err)
+		}
+	}
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *EvidenceMatchInput) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["confidence"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Confidence)
+		if err != nil {
+			return fmt.Errorf("error reading 'confidence': %w", err)
+		}
+	}
+
+	if raw, found := object["override_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.OverrideId)
+		if err != nil {
+			return fmt.Errorf("error reading 'override_id': %w", err)
+		}
+	}
+
+	if raw, found := object["override_revision"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.OverrideRevision)
+		if err != nil {
+			return fmt.Errorf("error reading 'override_revision': %w", err)
+		}
+	}
+
+	if raw, found := object["reason"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Reason)
+		if err != nil {
+			return fmt.Errorf("error reading 'reason': %w", err)
+		}
+	}
+
+	if raw, found := object["requirement_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.RequirementId)
+		if err != nil {
+			return fmt.Errorf("error reading 'requirement_id': %w", err)
+		}
+	}
+
+	if raw, found := object["skill_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.SkillId)
+		if err != nil {
+			return fmt.Errorf("error reading 'skill_id': %w", err)
+		}
+	}
+
+	if raw, found := object["skill_key"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.SkillKey)
+		if err != nil {
+			return fmt.Errorf("error reading 'skill_key': %w", err)
+		}
+	}
+
+	return err
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -810,6 +1575,33 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	return r
 }
 
+type AgentBadRequestResponseHeaders struct {
+	XRequestID string
+}
+type AgentBadRequestApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers AgentBadRequestResponseHeaders
+}
+
+type AgentInternalResponseHeaders struct {
+	XRequestID string
+}
+type AgentInternalApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers AgentInternalResponseHeaders
+}
+
+type AgentUnavailableResponseHeaders struct {
+	XRequestID string
+}
+type AgentUnavailableApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers AgentUnavailableResponseHeaders
+}
+
 type BadRequestResponseHeaders struct {
 	XRequestID string
 }
@@ -817,6 +1609,24 @@ type BadRequestApplicationProblemPlusJSONResponse struct {
 	Body Problem
 
 	Headers BadRequestResponseHeaders
+}
+
+type BatchBadRequestResponseHeaders struct {
+	XRequestID string
+}
+type BatchBadRequestApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers BatchBadRequestResponseHeaders
+}
+
+type ForbiddenResponseHeaders struct {
+	XRequestID string
+}
+type ForbiddenApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers ForbiddenResponseHeaders
 }
 
 type InternalResponseHeaders struct {
@@ -835,6 +1645,25 @@ type MatrixNotFoundApplicationProblemPlusJSONResponse struct {
 	Body Problem
 
 	Headers MatrixNotFoundResponseHeaders
+}
+
+type TrackNotFoundResponseHeaders struct {
+	XRequestID string
+}
+type TrackNotFoundApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers TrackNotFoundResponseHeaders
+}
+
+type UnauthenticatedResponseHeaders struct {
+	WWWAuthenticate string
+	XRequestID      string
+}
+type UnauthenticatedApplicationProblemPlusJSONResponse struct {
+	Body AgentProblem
+
+	Headers UnauthenticatedResponseHeaders
 }
 
 type UnavailableResponseHeaders struct {
