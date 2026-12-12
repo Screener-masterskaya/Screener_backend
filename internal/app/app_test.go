@@ -14,7 +14,9 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,6 +26,16 @@ type okPinger struct{}
 
 func (okPinger) Ping(context.Context) error { return nil }
 
+type matrixReaderStub struct{}
+
+func (matrixReaderStub) ListMatrices(context.Context, catalog.ListParams) (catalog.MatrixPage, error) {
+	return catalog.MatrixPage{Items: []catalog.MatrixSummary{{Name: "Catalog matrix"}}}, nil
+}
+
+func (matrixReaderStub) GetMatrix(context.Context, uuid.UUID) (catalog.MatrixDetail, error) {
+	return catalog.MatrixDetail{}, catalog.ErrMatrixNotFound
+}
+
 func testRouter(t *testing.T) http.Handler {
 	t.Helper()
 
@@ -31,7 +43,7 @@ func testRouter(t *testing.T) http.Handler {
 	webHandler, err := web.New(logger, web.Options{UIKit: true})
 	require.NoError(t, err)
 
-	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil)
+	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil, nil)
 }
 
 func TestRouterHealthRoutes(t *testing.T) {
@@ -108,7 +120,7 @@ func TestRouterServesDictionaryAPI(t *testing.T) {
 	webHandler, err := web.New(logger, web.Options{UIKit: true})
 	require.NoError(t, err)
 
-	handler := newRouter(logger, health.New(logger, time.Second), webHandler, nil, emptyDictionaryService{})
+	handler := newRouter(logger, health.New(logger, time.Second), webHandler, nil, emptyDictionaryService{}, nil)
 
 	for _, path := range []string{"/api/v1/skills", "/api/v1/skill-categories", "/api/v1/fact-types"} {
 		t.Run(path, func(t *testing.T) {
@@ -148,7 +160,7 @@ func TestNewAppUIKitDependsOnEnv(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.appEnv, func(t *testing.T) {
-			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil, nil)
+			application, err := NewApp(&config.Config{AppEnv: tt.appEnv}, logger, okPinger{}, nil, nil, nil)
 			require.NoError(t, err)
 
 			rec := httptest.NewRecorder()
@@ -157,6 +169,34 @@ func TestNewAppUIKitDependsOnEnv(t *testing.T) {
 			assert.Equal(t, tt.wantCode, rec.Code)
 		})
 	}
+}
+
+func TestNewAppEnablesMatrixLibrary(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	application, err := NewApp(&config.Config{AppEnv: envProduction}, logger, okPinger{}, nil, emptyDictionaryService{}, matrixReaderStub{})
+	require.NoError(t, err)
+
+	home := httptest.NewRecorder()
+	application.server.Handler.ServeHTTP(home, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, home.Code)
+	assert.Contains(t, home.Body.String(), `href="/matrices">Открыть библиотеку</a>`)
+
+	library := httptest.NewRecorder()
+	application.server.Handler.ServeHTTP(library, httptest.NewRequest(http.MethodGet, "/matrices", nil))
+	require.Equal(t, http.StatusOK, library.Code)
+	assert.Equal(t, "text/html; charset=utf-8", library.Header().Get("Content-Type"))
+	assert.Contains(t, library.Body.String(), "Catalog matrix")
+
+	for _, path := range []string{"/api/v1/skills", "/api/v1/matrices"} {
+		rec := httptest.NewRecorder()
+		application.server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"))
+	}
+	detail := httptest.NewRecorder()
+	application.server.Handler.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/api/v1/matrices/"+uuid.NewString(), nil))
+	assert.Equal(t, http.StatusNotFound, detail.Code)
+	assert.Equal(t, "application/problem+json", detail.Header().Get("Content-Type"))
 }
 
 func TestAppRunAndGracefulShutdown(t *testing.T) {
@@ -179,7 +219,7 @@ func TestAppRunAndGracefulShutdown(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	application, err := NewApp(cfg, logger, okPinger{}, nil, nil)
+	application, err := NewApp(cfg, logger, okPinger{}, nil, nil, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())

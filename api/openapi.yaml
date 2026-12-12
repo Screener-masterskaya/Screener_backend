@@ -31,7 +31,79 @@ tags:
     description: Справочники навыков, категорий и типов фактов
   - name: Agent
     description: Контекст роста и импорт фактов.
+  - name: matrices
+    description: Библиотека опубликованных матриц
+
 paths:
+  /api/v1/matrices:
+    get:
+      operationId: listMatrices
+      summary: Список опубликованных матриц
+      description: |
+        Публичная операция демо-контура. Возвращает неархивированные системные
+        матрицы с видимостью public и действующей опубликованной редакцией.
+        Сортировка `created_at DESC, id DESC`. Пустой cursor недопустим.
+      tags: [matrices]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница матриц. Пустая библиотека возвращает пустой список.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatrixPage'
+              example:
+                items: []
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/matrices/{id}:
+    get:
+      operationId: getMatrix
+      summary: Получить опубликованную матрицу
+      description: |
+        Публичная операция демо-контура. Возвращает действующую опубликованную
+        редакцию неархивированной публичной системной матрицы по Matrix.id.
+      tags: [matrices]
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Идентификатор матрицы в формате UUID с дефисами.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Матрица и содержимое её действующей редакции.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatrixDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/MatrixNotFound'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/skills:
     get:
       operationId: listSkills
@@ -233,7 +305,7 @@ paths:
         '500':
           $ref: '#/components/responses/AgentInternal'
         '503':
-          $ref: '#/components/responses/Unavailable'
+          $ref: '#/components/responses/AgentUnavailable'
   /api/v1/evidence/batch:
     post:
       operationId: importEvidenceBatch
@@ -359,9 +431,16 @@ paths:
         '500':
           $ref: '#/components/responses/AgentInternal'
         '503':
-          $ref: '#/components/responses/Unavailable'
+          $ref: '#/components/responses/AgentUnavailable'
 
 components:
+  headers:
+    RequestID:
+      description: Идентификатор запроса. Совпадает с request_id в Problem Details.
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
   parameters:
     Category:
       name: category
@@ -436,16 +515,12 @@ components:
       description: |
         Агентский токен Screener с префиксом scr_. Обязательные scopes
         перечислены в x-required-scopes каждой операции.
-  headers:
-    RequestID:
-      description: Идентификатор запроса. В Problem Details совпадает с request_id.
-      required: true
-      schema:
-        type: string
-        pattern: '^[A-Za-z0-9_-]{1,64}$'
   responses:
     BadRequest:
-      description: 'Запрос не разбирается: неверный тип query-параметра'
+      description: Запрос не разбирается из-за некорректного параметра.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
       content:
         application/problem+json:
           schema:
@@ -461,6 +536,9 @@ components:
       description: |
         Значения параметров недопустимы (`validation_failed`) или курсор
         испорчен либо не подходит к фильтрам (`invalid_cursor`)
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
       content:
         application/problem+json:
           schema:
@@ -477,6 +555,9 @@ components:
                 message: limit must be between 1 and 200
     Internal:
       description: Внутренняя ошибка; подробности только в логах по `request_id`
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
       content:
         application/problem+json:
           schema:
@@ -487,6 +568,7 @@ components:
             status: 500
             code: internal
             request_id: 7f3c2a9e-1b4d-4c8e-9a51-2e6d0b8f4c13
+
     AgentBadRequest:
       description: bad_request, если параметр имеет неверный тип.
       headers:
@@ -546,7 +628,7 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/AgentProblem'
-    Unavailable:
+    AgentUnavailable:
       description: unavailable, зависимость недоступна. Запрос можно повторить.
       headers:
         X-Request-ID:
@@ -555,7 +637,95 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/AgentProblem'
+    MatrixNotFound:
+      description: Матрица отсутствует или недоступна в библиотеке (`not_found`).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: Зависимость временно недоступна (`unavailable`).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
   schemas:
+    MatrixPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatrixSummary'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Непрозрачный курсор следующей страницы или null на последней странице.
+    MatrixSummary:
+      type: object
+      required: [id, name, description]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+    MatrixDetail:
+      allOf:
+        - $ref: '#/components/schemas/MatrixSummary'
+        - type: object
+          required: [matrix_version_id, levels, groups, requirements_count]
+          properties:
+            matrix_version_id:
+              type: string
+              format: uuid
+              description: Идентификатор действующей опубликованной редакции.
+            levels:
+              type: array
+              description: Уровни в порядке редакции.
+              items:
+                $ref: '#/components/schemas/MatrixLevel'
+            groups:
+              type: array
+              description: Группы компетенций в порядке редакции.
+              items:
+                $ref: '#/components/schemas/CompetencyGroup'
+            requirements_count:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Число требований в редакции независимо от активности навыков.
+    MatrixLevel:
+      type: object
+      required: [id, key, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+        name:
+          type: string
+    CompetencyGroup:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     SkillScope:
       type: string
       enum:

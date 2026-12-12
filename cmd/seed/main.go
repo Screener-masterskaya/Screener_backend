@@ -1,4 +1,4 @@
-// Command seed validates or loads the system dictionary catalog.
+// Command seed validates or loads the system dictionary catalog and matrix templates.
 package main
 
 import (
@@ -12,6 +12,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
+	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/postgres"
 )
 
@@ -41,6 +42,13 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	fmt.Fprintf(out, "Seed data valid: %d categories, %d fact types, %d skills, %d evidence signals\n",
 		len(catalog.Categories), len(catalog.FactTypes), len(catalog.Skills), signals)
+
+	matrices, err := matrixseed.Load()
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Matrix templates valid: %d\n", len(matrices))
 	return 0
 }
 
@@ -65,5 +73,13 @@ func importCatalog(ctx context.Context, out, errOut io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(out, "System dictionary seed applied")
+
+	// Matrices refer to dictionary skills, so they go after the dictionary.
+	report, err := matrixseed.Apply(ctx, matrixseed.PostgresStore{Pool: pool})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Matrix templates applied: published %v, unchanged %v\n", report.Published, report.Unchanged)
 	return 0
 }

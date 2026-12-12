@@ -10,7 +10,8 @@ import (
 func TestCheck(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run(context.Background(), []string{"--check"}, &out, &errOut); code != 0 ||
-		!strings.Contains(out.String(), "20 categories, 24 fact types") || errOut.Len() != 0 {
+		!strings.Contains(out.String(), "20 categories, 24 fact types") ||
+		!strings.Contains(out.String(), "Matrix templates valid: 2") || errOut.Len() != 0 {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, &out, &errOut)
 	}
 }

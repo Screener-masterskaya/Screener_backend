@@ -1,4 +1,4 @@
-// Package api implements the public /api/v1 HTTP API for dictionaries.
+// Package api implements the public /api/v1 HTTP API.
 package api
 
 import (
@@ -13,6 +13,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
 // DictionaryService описывает чтение словарей, необходимое HTTP-слою.
@@ -22,23 +23,23 @@ type DictionaryService interface {
 	ListFactTypes(ctx context.Context, params model.ListFactTypesParams) (model.FactTypePage, error)
 }
 
-// Handler обслуживает эндпоинты словарей.
+// Handler serves the dictionary and matrix catalog endpoints.
 type Handler struct {
-	service DictionaryService
-	log     *slog.Logger
+	service      DictionaryService
+	matrixReader catalog.Reader
+	log          *slog.Logger
 }
 
 // Handler реализует сгенерированный StrictServerInterface.
 // Строка ниже превращает несовпадение сигнатур в ошибку компиляции.
 var _ gen.StrictServerInterface = (*Handler)(nil)
 
-// New создаёт обработчик словарей. log может быть nil.
-func New(service DictionaryService, log *slog.Logger) *Handler {
-	return &Handler{service: service, log: log}
+// New creates a handler for the supplied API dependencies. The logger is optional.
+func New(service DictionaryService, matrixReader catalog.Reader, log *slog.Logger) *Handler {
+	return &Handler{service: service, matrixReader: matrixReader, log: log}
 }
 
-// Register монтирует маршруты словарей в переданный роутер.
-// Сгенерированные пути уже содержат префикс /api/v1.
+// Register mounts the generated /api/v1 routes.
 func (h *Handler) Register(r chi.Router) {
 	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.handleRequestError,
@@ -46,7 +47,7 @@ func (h *Handler) Register(r chi.Router) {
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(jsonCharset)
+		r.Use(jsonCharset, h.checkRoute)
 		gen.HandlerWithOptions(strict, gen.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: h.handleRequestError,

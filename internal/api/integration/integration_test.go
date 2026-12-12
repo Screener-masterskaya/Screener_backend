@@ -182,7 +182,7 @@ func newRouter(t *testing.T) http.Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := chi.NewRouter()
 	router.Use(httpmw.RequestID)
-	api.New(service.New(repository.New(testPool)), log).Register(router)
+	api.New(service.New(repository.New(testPool)), nil, log).Register(router)
 	return router
 }
 
