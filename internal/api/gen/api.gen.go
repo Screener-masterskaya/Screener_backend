@@ -361,6 +361,69 @@ type CreateSkillInput struct {
 	Scope   SkillScope       `json:"scope"`
 }
 
+// DemoAnswer defines model for DemoAnswer.
+type DemoAnswer struct {
+	Comment       *string            `json:"comment,omitempty"`
+	RequirementId openapi_types.UUID `json:"requirement_id"`
+	Score         *int               `json:"score"`
+}
+
+// DemoAnswerBatch defines model for DemoAnswerBatch.
+type DemoAnswerBatch struct {
+	Items []DemoAnswer `json:"items"`
+}
+
+// DemoReport defines model for DemoReport.
+type DemoReport struct {
+	Answered   int                `json:"answered"`
+	Id         openapi_types.UUID `json:"id"`
+	Items      []DemoReportItem   `json:"items"`
+	Levels     []DemoReportLevel  `json:"levels"`
+	MaxLevel   int                `json:"maxLevel"`
+	PeriodFrom openapi_types.Date `json:"period_from"`
+	PeriodTo   openapi_types.Date `json:"period_to"`
+	Status     string             `json:"status"`
+	Total      int                `json:"total"`
+	Type       string             `json:"type"`
+	UserMatrix DemoTrack          `json:"user_matrix"`
+}
+
+// DemoReportItem defines model for DemoReportItem.
+type DemoReportItem struct {
+	Comment       string             `json:"comment"`
+	CriterionText string             `json:"criterion_text"`
+	GroupId       openapi_types.UUID `json:"group_id"`
+	GroupName     string             `json:"group_name"`
+	LevelId       openapi_types.UUID `json:"level_id"`
+	RequirementId openapi_types.UUID `json:"requirement_id"`
+	Score         *int               `json:"score"`
+	SkillId       openapi_types.UUID `json:"skill_id"`
+	SkillName     string             `json:"skill_name"`
+}
+
+// DemoReportLevel defines model for DemoReportLevel.
+type DemoReportLevel struct {
+	Id    openapi_types.UUID `json:"id"`
+	Key   string             `json:"key"`
+	Name  string             `json:"name"`
+	Score int                `json:"score"`
+}
+
+// DemoTrack defines model for DemoTrack.
+type DemoTrack struct {
+	CurrentLevelId  openapi_types.UUID `json:"current_level_id"`
+	Id              openapi_types.UUID `json:"id"`
+	MatrixVersionId openapi_types.UUID `json:"matrix_version_id"`
+	TargetLevelId   openapi_types.UUID `json:"target_level_id"`
+}
+
+// DemoTrackInput defines model for DemoTrackInput.
+type DemoTrackInput struct {
+	CurrentLevelId  openapi_types.UUID `json:"current_level_id"`
+	MatrixVersionId openapi_types.UUID `json:"matrix_version_id"`
+	TargetLevelId   openapi_types.UUID `json:"target_level_id"`
+}
+
 // DictionaryKey defines model for DictionaryKey.
 type DictionaryKey = string
 

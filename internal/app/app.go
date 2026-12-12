@@ -10,6 +10,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
+	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
@@ -43,6 +44,8 @@ func NewApp(
 	httpMetrics *metrics.HTTP,
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
+	demoStore demosession.Store,
+	assessmentStore api.AssessmentStore,
 ) (*App, error) {
 	var writeSchemas api.DictionaryWriteSchemas
 	if dictionaryService != nil {
@@ -55,15 +58,20 @@ func NewApp(
 
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
-	webHandler, err := web.New(log, web.Options{
-		UIKit:        cfg.AppEnv != envProduction,
-		MatrixReader: matrixReader,
-	})
+	webOptions := web.Options{MatrixReader: matrixReader, UIKit: cfg.AppEnv != envProduction}
+	if demoStore != nil {
+		webOptions.HomeMiddleware = demosession.Middleware(demoStore, log, cfg.AppEnv == envProduction)
+	}
+	webHandler, err := web.New(log, webOptions)
 	if err != nil {
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
 
 	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas)
+
+	if demoStore != nil && assessmentStore != nil {
+		api.RegisterAssessmentRoutes(handler.With(webOptions.HomeMiddleware), assessmentStore, log, demosession.UserID)
+	}
 
 	srv := &http.Server{
 		Addr:         cfg.Address,
