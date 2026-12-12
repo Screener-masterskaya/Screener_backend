@@ -1,0 +1,165 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
+)
+
+const assessmentRequestLimit = 1 << 20
+
+type AssessmentStore interface {
+	CreateTrack(context.Context, uuid.UUID, assessment.Track) (assessment.Track, error)
+	ListTracks(context.Context, uuid.UUID) ([]assessment.Track, error)
+	Get(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error)
+	Save(context.Context, uuid.UUID, uuid.UUID, assessment.Period, []assessment.Answer) (assessment.Report, error)
+}
+
+type assessmentHandler struct {
+	store  AssessmentStore
+	log    *slog.Logger
+	userID func(context.Context) (uuid.UUID, bool)
+}
+
+// RegisterAssessmentRoutes mounts the report API under an owner identity supplied
+// by the caller's session middleware.
+func RegisterAssessmentRoutes(r chi.Router, store AssessmentStore, log *slog.Logger, userID func(context.Context) (uuid.UUID, bool)) {
+	h := assessmentHandler{store: store, log: log, userID: userID}
+	r.Get("/api/v1/me/user-matrices", h.tracks)
+	r.Post("/api/v1/me/user-matrices", h.tracks)
+	r.Get("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
+	r.Patch("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
+}
+
+func (h assessmentHandler) tracks(w http.ResponseWriter, r *http.Request) {
+	owner, err := h.owner(w, r)
+	if err != nil {
+		return
+	}
+	ctx := r.Context()
+	if r.Method == http.MethodGet {
+		tracks, err := h.store.ListTracks(ctx, owner)
+		if err != nil {
+			h.writeError(w, r, err)
+			return
+		}
+		writeAssessmentJSON(w, http.StatusOK, tracks)
+		return
+	}
+
+	var input struct {
+		VersionID      uuid.UUID `json:"matrix_version_id"`
+		CurrentLevelID uuid.UUID `json:"current_level_id"`
+		TargetLevelID  uuid.UUID `json:"target_level_id"`
+	}
+	if !decodeAssessmentJSON(w, r, &input) {
+		return
+	}
+	track, err := h.store.CreateTrack(ctx, owner, assessment.Track{
+		VersionID: input.VersionID, CurrentLevelID: input.CurrentLevelID, TargetLevelID: input.TargetLevelID,
+	})
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeAssessmentJSON(w, http.StatusCreated, track)
+}
+
+func (h assessmentHandler) report(w http.ResponseWriter, r *http.Request) {
+	owner, err := h.owner(w, r)
+	if err != nil {
+		return
+	}
+	trackID, err := uuid.Parse(chi.URLParam(r, "trackID"))
+	if err != nil || trackID == uuid.Nil {
+		writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_track_id", "track ID must be a UUID")
+		return
+	}
+	query := r.URL.Query()
+	period, err := assessment.ParsePeriod(query.Get("period"), query.Get("period_from"), query.Get("period_to"))
+	if err != nil {
+		writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_period", err.Error())
+		return
+	}
+	var report assessment.Report
+	if r.Method == http.MethodPatch {
+		var input struct {
+			Items []assessment.Answer `json:"items"`
+		}
+		if !decodeAssessmentJSON(w, r, &input) {
+			return
+		}
+		if input.Items == nil {
+			writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_items", "items must be an array")
+			return
+		}
+		report, err = h.store.Save(r.Context(), owner, trackID, period, input.Items)
+	} else {
+		report, err = h.store.Get(r.Context(), owner, trackID, period)
+	}
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeAssessmentJSON(w, http.StatusOK, report)
+}
+
+func (h assessmentHandler) owner(w http.ResponseWriter, r *http.Request) (uuid.UUID, error) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	id, ok := h.userID(r.Context())
+	if !ok || id == uuid.Nil {
+		writeAssessmentProblem(w, r, http.StatusUnauthorized, "session_required", "owner session is required")
+		return uuid.Nil, assessment.ErrNotFound
+	}
+	return id, nil
+}
+
+func (h assessmentHandler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, assessment.ErrNotFound):
+		writeAssessmentProblem(w, r, http.StatusNotFound, "assessment_not_found", "track or assessment not found")
+	case errors.Is(err, assessment.ErrInvalidTrack), errors.Is(err, assessment.ErrInvalidItems):
+		writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_assessment", err.Error())
+	default:
+		// Avoid logging assessment content from driver error details.
+		h.log.ErrorContext(r.Context(), "skill report storage error")
+		writeAssessmentProblem(w, r, http.StatusInternalServerError, "internal", "")
+	}
+}
+
+func decodeAssessmentJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, assessmentRequestLimit))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(target)
+	if err == nil {
+		err = decoder.Decode(new(any))
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+	}
+	var sizeErr *http.MaxBytesError
+	if errors.As(err, &sizeErr) {
+		writeAssessmentProblem(w, r, http.StatusRequestEntityTooLarge, "request_too_large", "")
+	} else {
+		writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_json", "expected a single JSON request body")
+	}
+	return false
+}
+
+func writeAssessmentProblem(w http.ResponseWriter, r *http.Request, status int, code, detail string) {
+	writeProblem(w, r, &problemError{status: status, title: http.StatusText(status), code: code, detail: detail})
+}
+
+func writeAssessmentJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

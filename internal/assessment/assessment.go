@@ -1,0 +1,101 @@
+// Package assessment stores draft self-assessments against a fixed matrix version.
+package assessment
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+var (
+	ErrNotFound     = errors.New("track or assessment not found")
+	ErrInvalidTrack = errors.New("matrix version or levels are invalid")
+	ErrInvalidItems = errors.New("assessment items are invalid")
+)
+
+type Period struct {
+	From time.Time
+	To   time.Time
+}
+
+// ParsePeriod accepts a quarter or a pair of inclusive ISO dates.
+func ParsePeriod(quarter, from, to string) (Period, error) {
+	if len(quarter) == 7 && quarter[4:6] == "-Q" && from == "" && to == "" {
+		year, err := strconv.Atoi(quarter[:4])
+		q := int(quarter[6] - '0')
+		if err == nil && year >= 1 && q >= 1 && q <= 4 {
+			start := time.Date(year, time.Month(3*q-2), 1, 0, 0, 0, 0, time.UTC)
+			return Period{From: start, To: start.AddDate(0, 3, -1)}, nil
+		}
+	}
+	start, startErr := time.Parse(time.DateOnly, from)
+	end, endErr := time.Parse(time.DateOnly, to)
+	if quarter != "" || startErr != nil || endErr != nil || start.Year() < 1 || end.Before(start) {
+		return Period{}, fmt.Errorf("provide YYYY-Qn or inclusive period_from and period_to dates")
+	}
+	return Period{From: start, To: end}, nil
+}
+
+type Track struct {
+	ID             uuid.UUID `json:"id"`
+	VersionID      uuid.UUID `json:"matrix_version_id"`
+	CurrentLevelID uuid.UUID `json:"current_level_id"`
+	TargetLevelID  uuid.UUID `json:"target_level_id"`
+}
+
+type Level struct {
+	ID    uuid.UUID `json:"id"`
+	Key   string    `json:"key"`
+	Name  string    `json:"name"`
+	Score int       `json:"score"`
+}
+
+type Answer struct {
+	RequirementID uuid.UUID `json:"requirement_id"`
+	Score         *int      `json:"score"`
+	Comment       string    `json:"comment"`
+}
+
+type Item struct {
+	Answer
+	Criterion string    `json:"criterion_text"`
+	GroupID   uuid.UUID `json:"group_id"`
+	GroupName string    `json:"group_name"`
+	SkillID   uuid.UUID `json:"skill_id"`
+	SkillName string    `json:"skill_name"`
+	LevelID   uuid.UUID `json:"level_id"`
+}
+
+type Report struct {
+	ID         uuid.UUID `json:"id"`
+	Track      Track     `json:"user_matrix"`
+	Type       string    `json:"type"`
+	Status     string    `json:"status"`
+	PeriodFrom string    `json:"period_from"`
+	PeriodTo   string    `json:"period_to"`
+	Levels     []Level   `json:"levels"`
+	MaxLevel   int       `json:"maxLevel"`
+	Items      []Item    `json:"items"`
+	Answered   int       `json:"answered"`
+	Total      int       `json:"total"`
+}
+
+func validateAnswers(answers []Answer, maxLevel int) error {
+	seen := make(map[uuid.UUID]struct{}, len(answers))
+	for _, a := range answers {
+		if a.RequirementID == uuid.Nil {
+			return fmt.Errorf("%w: requirement_id is required", ErrInvalidItems)
+		}
+		if _, exists := seen[a.RequirementID]; exists {
+			return fmt.Errorf("%w: repeated requirement_id", ErrInvalidItems)
+		}
+		seen[a.RequirementID] = struct{}{}
+		if a.Score != nil && (*a.Score < 0 || *a.Score > maxLevel) {
+			return fmt.Errorf("%w: score must be between 0 and %d", ErrInvalidItems, maxLevel)
+		}
+	}
+	return nil
+}
