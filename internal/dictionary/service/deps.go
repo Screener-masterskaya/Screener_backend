@@ -46,6 +46,9 @@ type Repository interface {
 	// При отсутствии категории возвращается model.ErrSkillCategoryNotFound
 	UpdateSkill(ctx context.Context, id uuid.UUID, params model.UpdateSkillParams) (model.Skill, error)
 
+	// PatchSkill применяет переданные поля одним обновлением
+	PatchSkill(ctx context.Context, id uuid.UUID, params model.PatchSkillParams) (model.Skill, error)
+
 	// DeactivateSkill устанавливает Active в false и обновляет UpdatedAt, сохраняя остальные поля и связи
 	// Повторная деактивация существующего неактивного навыка успешна и не меняет запись
 	// При отсутствии записи возвращается model.ErrSkillNotFound
@@ -58,6 +61,9 @@ type Repository interface {
 
 	// GetSkillCategoryByID возвращает категорию или model.ErrSkillCategoryNotFound
 	GetSkillCategoryByID(ctx context.Context, id uuid.UUID) (model.SkillCategory, error)
+
+	// UpdateSkillCategory меняет название категории и сохраняет её ключ
+	UpdateSkillCategory(ctx context.Context, id uuid.UUID, name string) (model.SkillCategory, error)
 
 	// CreateFactType возвращает созданный тип факта или model.ErrFactTypeKeyAlreadyExists
 	CreateFactType(ctx context.Context, params model.CreateFactTypeParams) (model.FactType, error)

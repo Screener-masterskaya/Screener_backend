@@ -16,11 +16,15 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
-// DictionaryService описывает чтение словарей, необходимое HTTP-слою.
+// DictionaryService описывает операции словарей, необходимые HTTP-слою.
 type DictionaryService interface {
 	ListSkills(ctx context.Context, params model.ListSkillsParams) (model.SkillPage, error)
 	ListSkillCategories(ctx context.Context, params model.ListSkillCategoriesParams) (model.SkillCategoryPage, error)
 	ListFactTypes(ctx context.Context, params model.ListFactTypesParams) (model.FactTypePage, error)
+	CreateSkill(ctx context.Context, params model.CreateSkillParams) (model.Skill, error)
+	PatchSkill(ctx context.Context, id uuid.UUID, params model.PatchSkillParams) (model.Skill, error)
+	CreateSkillCategory(ctx context.Context, params model.CreateSkillCategoryParams) (model.SkillCategory, error)
+	UpdateSkillCategory(ctx context.Context, id uuid.UUID, name string) (model.SkillCategory, error)
 }
 
 // Handler serves the dictionary and matrix catalog endpoints.
@@ -40,7 +44,7 @@ func New(service DictionaryService, matrixReader catalog.Reader, log *slog.Logge
 }
 
 // Register mounts the generated /api/v1 routes.
-func (h *Handler) Register(r chi.Router) {
+func (h *Handler) Register(r chi.Router, writeSchemas DictionaryWriteSchemas) {
 	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.handleRequestError,
 		ResponseErrorHandlerFunc: h.handleResponseError,
@@ -48,10 +52,12 @@ func (h *Handler) Register(r chi.Router) {
 
 	r.Group(func(r chi.Router) {
 		r.Use(jsonCharset, h.checkRoute)
-		gen.HandlerWithOptions(strict, gen.ChiServerOptions{
+		options := gen.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: h.handleRequestError,
-		})
+			Middlewares:      []gen.MiddlewareFunc{validateDictionaryWrite(writeSchemas)},
+		}
+		gen.HandlerWithOptions(strict, options)
 	})
 }
 

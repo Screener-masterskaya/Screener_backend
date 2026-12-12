@@ -14,7 +14,7 @@ func (s *Service) CreateSkillCategory(ctx context.Context, params model.CreateSk
 	if err := validateDictionaryKey(params.Key); err != nil {
 		return model.SkillCategory{}, err
 	}
-	if err := validateNonBlankString("name", params.Name); err != nil {
+	if err := validateDictionaryName(params.Name); err != nil {
 		return model.SkillCategory{}, err
 	}
 	category, err := s.repository.CreateSkillCategory(ctx, params)
@@ -32,6 +32,21 @@ func (s *Service) GetSkillCategoryByID(ctx context.Context, id uuid.UUID) (model
 	category, err := s.repository.GetSkillCategoryByID(ctx, id)
 	if err != nil {
 		return model.SkillCategory{}, fmt.Errorf("get skill category by id: %w", err)
+	}
+	return category, nil
+}
+
+// UpdateSkillCategory переименовывает категорию, сохраняя её ключ и ID
+func (s *Service) UpdateSkillCategory(ctx context.Context, id uuid.UUID, name string) (model.SkillCategory, error) {
+	if err := validateNonZeroUUID("id", id); err != nil {
+		return model.SkillCategory{}, err
+	}
+	if err := validateDictionaryName(name); err != nil {
+		return model.SkillCategory{}, err
+	}
+	category, err := s.repository.UpdateSkillCategory(ctx, id, name)
+	if err != nil {
+		return model.SkillCategory{}, fmt.Errorf("update skill category: %w", err)
 	}
 	return category, nil
 }

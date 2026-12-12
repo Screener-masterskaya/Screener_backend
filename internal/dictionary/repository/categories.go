@@ -40,3 +40,17 @@ func (r *Repository) GetSkillCategoryByID(ctx context.Context, id uuid.UUID) (mo
 	}
 	return category, nil
 }
+
+// UpdateSkillCategory меняет только название категории
+func (r *Repository) UpdateSkillCategory(ctx context.Context, id uuid.UUID, name string) (model.SkillCategory, error) {
+	const query = `UPDATE skill_categories SET name = $2 WHERE id = $1 RETURNING id, key, name`
+	var category model.SkillCategory
+	err := r.pool.QueryRow(ctx, query, id, name).Scan(&category.ID, &category.Key, &category.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.SkillCategory{}, model.ErrSkillCategoryNotFound
+	}
+	if err != nil {
+		return model.SkillCategory{}, fmt.Errorf("update skill category: %w", mapDatabaseError(err))
+	}
+	return category, nil
+}

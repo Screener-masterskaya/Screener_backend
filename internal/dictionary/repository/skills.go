@@ -26,16 +26,19 @@ func (r *Repository) CreateSkill(ctx context.Context, params model.CreateSkillPa
 		CategoryID: params.CategoryID, Scope: params.Scope,
 		Active: params.Active,
 	}
-	if params.OwnerUserID != nil {
-		ownerID := *params.OwnerUserID
-		skill.OwnerUserID = &ownerID
-	}
-	if params.OwnerOrganizationID != nil {
-		ownerID := *params.OwnerOrganizationID
-		skill.OwnerOrganizationID = &ownerID
+	if params.OwnerID != nil {
+		ownerID := *params.OwnerID
+		switch params.Scope {
+		case model.ScopePersonal:
+			skill.OwnerUserID = &ownerID
+		case model.ScopeOrganization:
+			skill.OwnerOrganizationID = &ownerID
+		default:
+			return model.Skill{}, model.ErrInvalidArgument
+		}
 	}
 	err := r.pool.QueryRow(ctx, query, params.Key, params.Name, params.Description, params.CategoryID,
-		params.Scope, params.OwnerUserID, params.OwnerOrganizationID, params.Active,
+		params.Scope, skill.OwnerUserID, skill.OwnerOrganizationID, params.Active,
 	).Scan(&skill.ID, &skill.CreatedAt, &skill.UpdatedAt)
 	if err != nil {
 		return model.Skill{}, fmt.Errorf("create skill: %w", mapDatabaseError(err))
@@ -65,17 +68,30 @@ func (r *Repository) GetSkillByKey(ctx context.Context, key string, scope model.
 
 // UpdateSkill меняет только название, описание и категорию
 func (r *Repository) UpdateSkill(ctx context.Context, id uuid.UUID, params model.UpdateSkillParams) (model.Skill, error) {
+	return r.PatchSkill(ctx, id, model.PatchSkillParams{
+		Name:        &params.Name,
+		Description: &params.Description,
+		CategoryID:  &params.CategoryID,
+	})
+}
+
+// PatchSkill сохраняет пропущенные поля из текущей версии строки.
+func (r *Repository) PatchSkill(ctx context.Context, id uuid.UUID, params model.PatchSkillParams) (model.Skill, error) {
 	const query = `
 		UPDATE skills
-		SET name = $2, description = $3, category_id = $4,
+		SET name = COALESCE($2, name),
+			description = COALESCE($3, description),
+			category_id = COALESCE($4, category_id),
+			active = COALESCE($5, active),
 			updated_at = CASE
-				WHEN name IS DISTINCT FROM $2 OR description IS DISTINCT FROM $3 OR category_id IS DISTINCT FROM $4
+				WHEN (name, description, category_id, active) IS DISTINCT FROM
+					(COALESCE($2, name), COALESCE($3, description), COALESCE($4, category_id), COALESCE($5, active))
 				THEN CURRENT_TIMESTAMP
 				ELSE updated_at
 			END
 		WHERE id = $1
 		RETURNING ` + skillColumns
-	return r.querySkill(ctx, query, id, params.Name, params.Description, params.CategoryID)
+	return r.querySkill(ctx, query, id, params.Name, params.Description, params.CategoryID, params.Active)
 }
 
 // DeactivateSkill сохраняет запись и обновляет дату только при первой деактивации

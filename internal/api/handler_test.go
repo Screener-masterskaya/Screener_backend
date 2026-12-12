@@ -32,9 +32,10 @@ var (
 )
 
 type dictionaryStub struct {
-	listSkillsFn     func(context.Context, model.ListSkillsParams) (model.SkillPage, error)
-	listCategoriesFn func(context.Context, model.ListSkillCategoriesParams) (model.SkillCategoryPage, error)
-	listFactTypesFn  func(context.Context, model.ListFactTypesParams) (model.FactTypePage, error)
+	api.DictionaryService // Тесты чтения подменяют только операции чтения.
+	listSkillsFn          func(context.Context, model.ListSkillsParams) (model.SkillPage, error)
+	listCategoriesFn      func(context.Context, model.ListSkillCategoriesParams) (model.SkillCategoryPage, error)
+	listFactTypesFn       func(context.Context, model.ListFactTypesParams) (model.FactTypePage, error)
 }
 
 func (s dictionaryStub) ListSkills(ctx context.Context, params model.ListSkillsParams) (model.SkillPage, error) {
@@ -64,7 +65,7 @@ func newTestRouter(t *testing.T, service api.DictionaryService) http.Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := chi.NewRouter()
 	router.Use(httpmw.RequestID)
-	api.New(service, nil, log).Register(router)
+	api.New(service, nil, log).Register(router, nil)
 	return router
 }
 

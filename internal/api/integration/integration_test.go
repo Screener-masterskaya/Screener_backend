@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +32,10 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 )
 
-var testPool *pgxpool.Pool
+var (
+	testPool     *pgxpool.Pool
+	writeSchemas api.DictionaryWriteSchemas
+)
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -40,6 +44,13 @@ func TestMain(m *testing.M) {
 func runTests(m *testing.M) (exitCode int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+
+	var err error
+	writeSchemas, err = api.LoadDictionaryWriteSchemas("../../../api/openapi.yaml")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 
 	container, err := tcpostgres.Run(ctx, "postgres:18.7-alpine3.24",
 		tcpostgres.WithDatabase("dictionary_api"),
@@ -182,7 +193,7 @@ func newRouter(t *testing.T) http.Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := chi.NewRouter()
 	router.Use(httpmw.RequestID)
-	api.New(service.New(repository.New(testPool)), nil, log).Register(router)
+	api.New(service.New(repository.New(testPool)), nil, log).Register(router, writeSchemas)
 	return router
 }
 
@@ -208,6 +219,96 @@ func skillKeys(items []gen.Skill) []string {
 		keys = append(keys, item.Key)
 	}
 	return keys
+}
+
+func TestDictionaryWrites(t *testing.T) {
+	prepareIntegration(t)
+	router := newRouter(t)
+	write := func(method, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if method == http.MethodPatch {
+			req.Header.Set("Content-Type", "application/merge-patch+json")
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code, rec.Body.String())
+		return rec
+	}
+
+	categoryResponse := write(http.MethodPost, "/api/v1/skill-categories",
+		`{"key":"security","name":"Security"}`, http.StatusCreated)
+	categoryPath := categoryResponse.Header().Get("Location")
+	var category gen.SkillCategory
+	require.NoError(t, json.Unmarshal(categoryResponse.Body.Bytes(), &category))
+	require.Equal(t, "/api/v1/skill-categories/"+category.Id.String(), categoryPath)
+	rename := write(http.MethodPatch, categoryPath, `{"name":"Application security"}`, http.StatusOK)
+	require.NoError(t, json.Unmarshal(rename.Body.Bytes(), &category))
+	require.Equal(t, "Application security", category.Name)
+	require.Equal(t, "security", category.Key)
+
+	createSkill := fmt.Sprintf(`{"key":"app-security","name":"App Security","category_id":%q,"scope":"system","description":"Review"}`, category.Id.String())
+	skillResponse := write(http.MethodPost, "/api/v1/skills", createSkill, http.StatusCreated)
+	skillPath := skillResponse.Header().Get("Location")
+	var skill gen.Skill
+	require.NoError(t, json.Unmarshal(skillResponse.Body.Bytes(), &skill))
+	require.Equal(t, "/api/v1/skills/"+skill.Id.String(), skillPath)
+	require.True(t, skill.Active)
+	for _, scope := range []struct {
+		name         gen.SkillScope
+		ownerID      uuid.UUID
+		userID       *uuid.UUID
+		organization *uuid.UUID
+	}{
+		{gen.SkillScopePersonal, userID, &userID, nil},
+		{gen.SkillScopeOrganization, orgID, nil, &orgID},
+	} {
+		body := fmt.Sprintf(`{"key":"app-security","name":"App Security","category_id":%q,"scope":%q,"owner_id":%q}`,
+			category.Id.String(), scope.name, scope.ownerID.String())
+		response := write(http.MethodPost, "/api/v1/skills", body, http.StatusCreated)
+		var owned gen.Skill
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &owned))
+		require.Equal(t, scope.name, owned.Scope)
+		require.Equal(t, scope.userID, owned.OwnerUserId)
+		require.Equal(t, scope.organization, owned.OwnerOrganizationId)
+	}
+
+	for _, mutation := range []struct{ path, body string }{
+		{skillPath, `{"key":"app-security"}`},
+		{categoryPath, `{"key":null,"name":"Other"}`},
+	} {
+		badRequest := write(http.MethodPatch, mutation.path, mutation.body, http.StatusBadRequest)
+		require.Equal(t, "application/problem+json", badRequest.Header().Get("Content-Type"))
+	}
+	invalidBody := write(http.MethodPatch, skillPath, `{"active":null}`, http.StatusUnprocessableEntity)
+	var invalidBodyProblem gen.Problem
+	require.NoError(t, json.Unmarshal(invalidBody.Body.Bytes(), &invalidBodyProblem))
+	require.NotNil(t, invalidBodyProblem.Errors)
+	require.Len(t, *invalidBodyProblem.Errors, 1)
+	require.Equal(t, "active", (*invalidBodyProblem.Errors)[0].Field)
+	write(http.MethodPatch, skillPath, "{\"description\":\"\xff\"}", http.StatusBadRequest)
+	write(http.MethodPatch, skillPath, `{"owner_id":null}`, http.StatusUnprocessableEntity)
+	write(http.MethodPatch, skillPath, `{"description":"`+strings.Repeat("x", 1<<20)+`"}`, http.StatusRequestEntityTooLarge)
+	write(http.MethodPost, "/api/v1/skills", createSkill, http.StatusConflict)
+	patch := httptest.NewRequest(http.MethodPatch, skillPath, strings.NewReader(`{"name":"Application Security","active":false}`))
+	patch.Header.Set("Content-Type", "text/plain")
+	patchResponse := httptest.NewRecorder()
+	router.ServeHTTP(patchResponse, patch)
+	require.Equal(t, http.StatusOK, patchResponse.Code, patchResponse.Body.String())
+	searchPath := "/api/v1/skills?search=app-security"
+	require.Empty(t, decodeSkills(t, get(t, router, searchPath)).Items)
+	inactive := decodeSkills(t, get(t, router, searchPath+"&active=false")).Items
+	require.Len(t, inactive, 1)
+	require.NotNil(t, inactive[0].Description)
+	require.Equal(t, "Review", *inactive[0].Description)
+
+	write(http.MethodPatch, skillPath, `{"description":null,"active":true}`, http.StatusOK)
+	active := decodeSkills(t, get(t, router, searchPath)).Items
+	require.Len(t, active, 1)
+	require.Equal(t, skill.Id, active[0].Id)
+	require.Equal(t, "Application Security", active[0].Name)
+	require.Nil(t, active[0].Description)
 }
 
 func TestSkillsDefaultHidesInactiveAndNonSystem(t *testing.T) {

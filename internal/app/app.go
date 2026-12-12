@@ -23,6 +23,8 @@ const readinessTimeout = 2 * time.Second
 // Developer tools such as the UI component showcase are disabled there.
 const envProduction = "production"
 
+const dictionaryOpenAPIPath = "api/openapi.yaml"
+
 // App wires together configuration, structured logging, and the HTTP server lifecycle.
 type App struct {
 	cfg    *config.Config
@@ -33,7 +35,7 @@ type App struct {
 
 // NewApp configures the HTTP server and checks db in /readyz.
 // Nil disables the corresponding metrics, dictionary API or matrix catalog.
-// It returns an error if the UI templates cannot be parsed.
+// When the dictionary API is enabled, its write schemas are loaded at startup.
 func NewApp(
 	cfg *config.Config,
 	log *slog.Logger,
@@ -42,6 +44,15 @@ func NewApp(
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
 ) (*App, error) {
+	var writeSchemas api.DictionaryWriteSchemas
+	if dictionaryService != nil {
+		schemas, err := api.LoadDictionaryWriteSchemas(dictionaryOpenAPIPath)
+		if err != nil {
+			return nil, err
+		}
+		writeSchemas = schemas
+	}
+
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
 	webHandler, err := web.New(log, web.Options{
@@ -52,7 +63,7 @@ func NewApp(
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
 
-	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader)
+	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas)
 
 	srv := &http.Server{
 		Addr:         cfg.Address,

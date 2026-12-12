@@ -38,6 +38,15 @@ func validationError(field, code, message string) *problemError {
 	}
 }
 
+func badRequest(detail string) *problemError {
+	return &problemError{
+		status: http.StatusBadRequest,
+		code:   "bad_request",
+		title:  "Bad request",
+		detail: detail,
+	}
+}
+
 // invalidCursorError сообщает, что курсор испорчен или не подходит к фильтрам.
 func invalidCursorError() *problemError {
 	return &problemError{
@@ -48,13 +57,13 @@ func invalidCursorError() *problemError {
 	}
 }
 
-// handleRequestError reports parameter binding failures.
+// handleRequestError отвечает на ошибки разбора параметров и тела запроса.
 func (h *Handler) handleRequestError(w http.ResponseWriter, r *http.Request, err error) {
-	problem := &problemError{
-		status: http.StatusBadRequest,
-		code:   "bad_request",
-		title:  "Bad request",
-		detail: "invalid query parameters",
+	problem := badRequest("invalid query parameters")
+	parameterKind := "query"
+	if r.Method != http.MethodGet {
+		problem.detail = "invalid path parameter or JSON body"
+		parameterKind = "path"
 	}
 
 	var invalidFormat *gen.InvalidParamFormatError
@@ -65,7 +74,7 @@ func (h *Handler) handleRequestError(w http.ResponseWriter, r *http.Request, err
 		problem.fields = []gen.FieldError{{
 			Field:   invalidFormat.ParamName,
 			Code:    "invalid_format",
-			Message: "invalid value for query parameter",
+			Message: "invalid value for " + parameterKind + " parameter",
 		}}
 		if invalidFormat.ParamName == "id" {
 			problem.detail = "invalid path parameter"
@@ -98,13 +107,39 @@ func (h *Handler) handleResponseError(w http.ResponseWriter, r *http.Request, er
 		writeProblem(w, r, problem)
 		return
 	}
+	var fieldError *model.ValidationError
+	if errors.As(err, &fieldError) {
+		writeProblem(w, r, validationError(fieldError.Field, fieldError.Code, fieldError.Message))
+		return
+	}
 
-	if errors.Is(err, model.ErrInvalidArgument) {
+	switch {
+	case errors.Is(err, model.ErrSkillNotFound), errors.Is(err, model.ErrSkillCategoryNotFound):
+		writeProblem(w, r, &problemError{
+			status: http.StatusNotFound,
+			code:   "not_found",
+			title:  "Not found",
+		})
+		return
+	case errors.Is(err, model.ErrSkillKeyAlreadyExists), errors.Is(err, model.ErrSkillCategoryKeyAlreadyExists),
+		errors.Is(err, model.ErrSkillCategoryNameAlreadyExists):
+		writeProblem(w, r, &problemError{
+			status: http.StatusConflict,
+			code:   "conflict",
+			title:  "Conflict",
+			detail: "dictionary key or category name is already in use",
+		})
+		return
+	case errors.Is(err, model.ErrInvalidArgument):
+		detail := "invalid query parameters"
+		if r.Method != http.MethodGet {
+			detail = "invalid dictionary fields"
+		}
 		writeProblem(w, r, &problemError{
 			status: http.StatusUnprocessableEntity,
 			code:   "validation_failed",
 			title:  "Request validation failed",
-			detail: "invalid query parameters",
+			detail: detail,
 		})
 		return
 	}

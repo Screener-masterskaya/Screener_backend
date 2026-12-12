@@ -47,6 +47,10 @@ func (r repositoryStub) UpdateSkill(context.Context, uuid.UUID, model.UpdateSkil
 	return r.skill, r.writeErr
 }
 
+func (r repositoryStub) PatchSkill(context.Context, uuid.UUID, model.PatchSkillParams) (model.Skill, error) {
+	return r.skill, r.writeErr
+}
+
 func (r repositoryStub) DeactivateSkill(context.Context, uuid.UUID) error {
 	return r.writeErr
 }
@@ -57,6 +61,10 @@ func (r repositoryStub) CreateSkillCategory(_ context.Context, p model.CreateSki
 
 func (r repositoryStub) GetSkillCategoryByID(_ context.Context, id uuid.UUID) (model.SkillCategory, error) {
 	return model.SkillCategory{ID: id}, r.categoryErr
+}
+
+func (r repositoryStub) UpdateSkillCategory(_ context.Context, id uuid.UUID, name string) (model.SkillCategory, error) {
+	return model.SkillCategory{ID: id, Name: name}, r.writeErr
 }
 
 func (r repositoryStub) CreateFactType(_ context.Context, p model.CreateFactTypeParams) (model.FactType, error) {
@@ -107,26 +115,22 @@ func TestCreateSkillOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		scope   model.Scope
-		user    *uuid.UUID
-		org     *uuid.UUID
+		ownerID *uuid.UUID
 		invalid bool
 	}{
-		{"system", model.ScopeSystem, nil, nil, false},
-		{"personal", model.ScopePersonal, &testOwnerID, nil, false},
-		{"organization", model.ScopeOrganization, nil, &testOwnerID, false},
-		{"unknown scope", "unknown", nil, nil, true},
-		{"system with user", model.ScopeSystem, &testOwnerID, nil, true},
-		{"system with organization", model.ScopeSystem, nil, &testOwnerID, true},
-		{"personal without user", model.ScopePersonal, nil, nil, true},
-		{"organization without owner", model.ScopeOrganization, nil, nil, true},
-		{"personal with both owners", model.ScopePersonal, &testOwnerID, &testOwnerID, true},
-		{"organization with both owners", model.ScopeOrganization, &testOwnerID, &testOwnerID, true},
-		{"personal with zero user", model.ScopePersonal, &zero, nil, true},
-		{"organization with zero owner", model.ScopeOrganization, nil, &zero, true},
+		{"system", model.ScopeSystem, nil, false},
+		{"personal", model.ScopePersonal, &testOwnerID, false},
+		{"organization", model.ScopeOrganization, &testOwnerID, false},
+		{"unknown scope", "unknown", nil, true},
+		{"system with owner", model.ScopeSystem, &testOwnerID, true},
+		{"personal without owner", model.ScopePersonal, nil, true},
+		{"organization without owner", model.ScopeOrganization, nil, true},
+		{"personal with zero owner", model.ScopePersonal, &zero, true},
+		{"organization with zero owner", model.ScopeOrganization, &zero, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			params := validParams()
-			params.Scope, params.OwnerUserID, params.OwnerOrganizationID = tc.scope, tc.user, tc.org
+			params.Scope, params.OwnerID = tc.scope, tc.ownerID
 			repo := repositoryStub{skill: model.Skill{ID: testSkillID}}
 			got, err := service.New(repo).CreateSkill(context.Background(), params)
 			if tc.invalid {
@@ -148,6 +152,7 @@ func TestCreateSkillRequiredFields(t *testing.T) {
 	}{
 		{"empty key", "", "PostgreSQL", testCategoryID},
 		{"blank name", "postgresql", " \t\n", testCategoryID},
+		{"NUL in name", "postgresql", "PostgreSQL\x00", testCategoryID},
 		{"missing category", "postgresql", "PostgreSQL", uuid.Nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,6 +162,17 @@ func TestCreateSkillRequiredFields(t *testing.T) {
 			require.ErrorIs(t, err, model.ErrInvalidArgument)
 		})
 	}
+}
+
+func TestSkillDescriptionRejectsNUL(t *testing.T) {
+	svc := service.New(repositoryStub{})
+	params := validParams()
+	params.Description = "Описание\x00"
+	_, err := svc.CreateSkill(t.Context(), params)
+	require.ErrorIs(t, err, model.ErrInvalidArgument)
+
+	_, err = svc.PatchSkill(t.Context(), testSkillID, model.PatchSkillParams{Description: &params.Description})
+	require.ErrorIs(t, err, model.ErrInvalidArgument)
 }
 
 func TestCreateSkillRequiresCategory(t *testing.T) {

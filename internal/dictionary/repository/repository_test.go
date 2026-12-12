@@ -47,20 +47,18 @@ func TestSkillKeyUniqueWithinScopeAndOwner(t *testing.T) {
 	tests := []struct {
 		name    string
 		scope   model.Scope
-		userID  *uuid.UUID
-		orgID   *uuid.UUID
 		ownerID *uuid.UUID
 	}{
-		{"system", model.ScopeSystem, nil, nil, nil},
-		{"personal first", model.ScopePersonal, &user1, nil, &user1},
-		{"personal second", model.ScopePersonal, &user2, nil, &user2},
-		{"organization first", model.ScopeOrganization, nil, &org1, &org1},
-		{"organization second", model.ScopeOrganization, nil, &org2, &org2},
+		{"system", model.ScopeSystem, nil},
+		{"personal first", model.ScopePersonal, &user1},
+		{"personal second", model.ScopePersonal, &user2},
+		{"organization first", model.ScopeOrganization, &org1},
+		{"organization second", model.ScopeOrganization, &org2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			params := skillParams(category.ID)
-			params.Scope, params.OwnerUserID, params.OwnerOrganizationID = tt.scope, tt.userID, tt.orgID
+			params.Scope, params.OwnerID = tt.scope, tt.ownerID
 			skill, err := repo.CreateSkill(t.Context(), params)
 			require.NoError(t, err)
 			read, err := repo.GetSkillByKey(t.Context(), params.Key, tt.scope, tt.ownerID)
@@ -138,6 +136,42 @@ func TestDeactivateSkillPreservesRecord(t *testing.T) {
 		SkillID: skill.ID, Description: "Проектирует индексы",
 	})
 	require.ErrorIs(t, err, model.ErrSkillInactive)
+}
+
+func TestEditCategoryAndSkill(t *testing.T) {
+	repo := repository.New(prepareTestDatabase(t))
+	svc := service.New(repo)
+	ctx := t.Context()
+	category := createCategory(t, repo)
+	skill, err := svc.CreateSkill(ctx, skillParams(category.ID))
+	require.NoError(t, err)
+
+	renamed, err := svc.UpdateSkillCategory(ctx, category.ID, "Хранение данных")
+	require.NoError(t, err)
+	require.Equal(t, category.ID, renamed.ID)
+	require.Equal(t, category.Key, renamed.Key)
+	require.Equal(t, "Хранение данных", renamed.Name)
+
+	name, inactive := "PostgreSQL advanced", false
+	patched, err := svc.PatchSkill(ctx, skill.ID, model.PatchSkillParams{Name: &name, Active: &inactive})
+	require.NoError(t, err)
+	require.Equal(t, name, patched.Name)
+	require.False(t, patched.Active)
+	require.Equal(t, skill.Description, patched.Description)
+	require.Equal(t, category.ID, patched.CategoryID)
+
+	unchanged, err := svc.PatchSkill(ctx, skill.ID, model.PatchSkillParams{Active: &inactive})
+	require.NoError(t, err)
+	require.Equal(t, patched.UpdatedAt, unchanged.UpdatedAt)
+
+	empty, active := "", true
+	patched, err = svc.PatchSkill(ctx, skill.ID, model.PatchSkillParams{Description: &empty, Active: &active})
+	require.NoError(t, err)
+	require.True(t, patched.Active)
+	require.Empty(t, patched.Description)
+	require.Equal(t, skill.ID, patched.ID)
+	require.Equal(t, skill.Key, patched.Key)
+	require.Equal(t, name, patched.Name)
 }
 
 func TestFactTypeStorage(t *testing.T) {

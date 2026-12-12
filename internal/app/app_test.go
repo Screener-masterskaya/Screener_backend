@@ -8,9 +8,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
@@ -43,7 +46,7 @@ func testRouter(t *testing.T) http.Handler {
 	webHandler, err := web.New(logger, web.Options{UIKit: true})
 	require.NoError(t, err)
 
-	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil, nil)
+	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil, nil, nil)
 }
 
 func TestRouterHealthRoutes(t *testing.T) {
@@ -101,7 +104,7 @@ func TestRouterAPIv1Root(t *testing.T) {
 }
 
 // emptyDictionaryService отдаёт пустые страницы: тест проверяет только маршрутизацию.
-type emptyDictionaryService struct{}
+type emptyDictionaryService struct{ api.DictionaryService }
 
 func (emptyDictionaryService) ListSkills(context.Context, model.ListSkillsParams) (model.SkillPage, error) {
 	return model.SkillPage{Items: []model.Skill{}}, nil
@@ -115,12 +118,16 @@ func (emptyDictionaryService) ListFactTypes(context.Context, model.ListFactTypes
 	return model.FactTypePage{Items: []model.FactType{}}, nil
 }
 
-func TestRouterServesDictionaryAPI(t *testing.T) {
+func TestNewAppServesDictionaryAPI(t *testing.T) {
+	t.Chdir("../..") // OpenAPI загружается относительно каталога запуска приложения.
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	webHandler, err := web.New(logger, web.Options{UIKit: true})
+	cfg := &config.Config{
+		AppEnv:     "production",
+		HTTPServer: config.HTTPServer{Address: ":8080"},
+	}
+	application, err := NewApp(cfg, logger, okPinger{}, nil, emptyDictionaryService{}, nil)
 	require.NoError(t, err)
-
-	handler := newRouter(logger, health.New(logger, time.Second), webHandler, nil, emptyDictionaryService{}, nil)
+	handler := application.server.Handler
 
 	for _, path := range []string{"/api/v1/skills", "/api/v1/skill-categories", "/api/v1/fact-types"} {
 		t.Run(path, func(t *testing.T) {
@@ -131,6 +138,49 @@ func TestRouterServesDictionaryAPI(t *testing.T) {
 			assert.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"))
 		})
 	}
+
+	for _, tt := range []struct {
+		method string
+		path   string
+		body   string
+		status int
+	}{
+		{http.MethodPost, "/api/v1/skills", `{}`, http.StatusUnprocessableEntity},
+		{http.MethodPatch, "/api/v1/skills/0193a1f0-6f4e-7c2a-9b31-2e6d0b8f4c13", `{"key":null}`, http.StatusBadRequest},
+	} {
+		t.Run(tt.method, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			require.Equal(t, tt.status, rec.Code, rec.Body.String())
+			assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+		})
+	}
+}
+
+func TestNewAppRequiresDictionaryWriteSchema(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.Mkdir("api", 0o700))
+	require.NoError(t, os.WriteFile(dictionaryOpenAPIPath, []byte(`openapi: 3.0.3
+info:
+  title: Dictionary API
+  version: 1.0.0
+paths:
+  /api/v1/skills:
+    post:
+      tags: [dictionaries]
+      responses:
+        '201':
+          description: Created
+`), 0o600))
+
+	cfg := &config.Config{
+		AppEnv:     "development",
+		HTTPServer: config.HTTPServer{Address: ":8080"},
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	_, err := NewApp(cfg, log, okPinger{}, nil, emptyDictionaryService{}, nil)
+	require.ErrorContains(t, err, "dictionary OpenAPI schema missing for POST /api/v1/skills")
 }
 
 func TestRouterMetricsNotExposedOnAPIPort(t *testing.T) {
@@ -172,6 +222,7 @@ func TestNewAppUIKitDependsOnEnv(t *testing.T) {
 }
 
 func TestNewAppEnablesMatrixLibrary(t *testing.T) {
+	t.Chdir("../..") // Инициализация словаря читает api/openapi.yaml из корня.
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	application, err := NewApp(&config.Config{AppEnv: envProduction}, logger, okPinger{}, nil, emptyDictionaryService{}, matrixReaderStub{})
 	require.NoError(t, err)

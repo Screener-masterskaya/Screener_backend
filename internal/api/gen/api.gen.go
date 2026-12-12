@@ -343,6 +343,24 @@ type ContextUser struct {
 	Id          UUID   `json:"id"`
 }
 
+// CreateSkillCategoryInput defines model for CreateSkillCategoryInput.
+type CreateSkillCategoryInput struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// CreateSkillInput defines model for CreateSkillInput.
+type CreateSkillInput struct {
+	CategoryId  googleuuid.UUID `json:"category_id"`
+	Description *string         `json:"description"`
+	Key         string          `json:"key"`
+	Name        string          `json:"name"`
+
+	// OwnerId ID организации или пользователя. Для `system` поле отсутствует или равно `null`.
+	OwnerId *googleuuid.UUID `json:"owner_id"`
+	Scope   SkillScope       `json:"scope"`
+}
+
 // DictionaryKey defines model for DictionaryKey.
 type DictionaryKey = string
 
@@ -550,6 +568,22 @@ type NullableUUID = openapi_types.UUID
 // OverrideRevision defines model for OverrideRevision.
 type OverrideRevision = int
 
+// PatchSkillCategoryInput defines model for PatchSkillCategoryInput.
+type PatchSkillCategoryInput struct {
+	Name string `json:"name"`
+}
+
+// PatchSkillInput defines model for PatchSkillInput.
+type PatchSkillInput struct {
+	// Active Значение `false` деактивирует навык, `true` повторно активирует.
+	Active     *bool            `json:"active,omitempty"`
+	CategoryId *googleuuid.UUID `json:"category_id,omitempty"`
+
+	// Description Значение `null` очищает описание.
+	Description json.RawMessage `json:"description,omitempty"`
+	Name        *string         `json:"name,omitempty"`
+}
+
 // Problem RFC 9457 Problem Details с расширениями API
 type Problem struct {
 	// Code Стабильный машинный код
@@ -572,8 +606,8 @@ type Problem struct {
 // Quarter Example: 2026-Q3
 type Quarter = string
 
-// Skill Навык словаря. В MVP API возвращает только `scope=system`, поэтому
-// поля владельца всегда `null`.
+// Skill Навык словаря. Для `system` поля владельца равны `null`.
+// Для `personal` заполнено `owner_user_id`, для `organization` — `owner_organization_id`.
 type Skill struct {
 	Active      bool            `json:"active"`
 	CategoryId  googleuuid.UUID `json:"category_id"`
@@ -655,6 +689,9 @@ type Category = googleuuid.UUID
 // Cursor defines model for Cursor.
 type Cursor = string
 
+// DictionaryId defines model for DictionaryId.
+type DictionaryId = googleuuid.UUID
+
 // Limit defines model for Limit.
 type Limit = int
 
@@ -679,6 +716,9 @@ type BadRequest = Problem
 // BatchBadRequest defines model for BatchBadRequest.
 type BatchBadRequest = AgentProblem
 
+// Conflict RFC 9457 Problem Details с расширениями API
+type Conflict = Problem
+
 // Forbidden defines model for Forbidden.
 type Forbidden = AgentProblem
 
@@ -687,6 +727,12 @@ type Internal = Problem
 
 // MatrixNotFound RFC 9457 Problem Details с расширениями API
 type MatrixNotFound = Problem
+
+// NotFound RFC 9457 Problem Details с расширениями API
+type NotFound = Problem
+
+// PayloadTooLarge RFC 9457 Problem Details с расширениями API
+type PayloadTooLarge = Problem
 
 // TrackNotFound defines model for TrackNotFound.
 type TrackNotFound = AgentProblem
@@ -773,6 +819,18 @@ type ListSkillsParams struct {
 
 // ListSkillsParamsActive defines parameters for ListSkills.
 type ListSkillsParamsActive string
+
+// CreateSkillCategoryJSONRequestBody defines body for CreateSkillCategory for application/json ContentType.
+type CreateSkillCategoryJSONRequestBody = CreateSkillCategoryInput
+
+// PatchSkillCategoryApplicationMergePatchPlusJSONRequestBody defines body for PatchSkillCategory for application/merge-patch+json ContentType.
+type PatchSkillCategoryApplicationMergePatchPlusJSONRequestBody = PatchSkillCategoryInput
+
+// CreateSkillJSONRequestBody defines body for CreateSkill for application/json ContentType.
+type CreateSkillJSONRequestBody = CreateSkillInput
+
+// PatchSkillApplicationMergePatchPlusJSONRequestBody defines body for PatchSkill for application/merge-patch+json ContentType.
+type PatchSkillApplicationMergePatchPlusJSONRequestBody = PatchSkillInput
 
 // AsStoredEvidenceResult returns the union data inside the EvidenceBatchResponse_Items_Item as a StoredEvidenceResult
 func (t EvidenceBatchResponse_Items_Item) AsStoredEvidenceResult() (StoredEvidenceResult, error) {
@@ -1107,9 +1165,21 @@ type ServerInterface interface {
 	// ListSkillCategories Список категорий навыков
 	// (GET /api/v1/skill-categories)
 	ListSkillCategories(w http.ResponseWriter, r *http.Request, params ListSkillCategoriesParams)
+	// CreateSkillCategory Создать категорию навыков
+	// (POST /api/v1/skill-categories)
+	CreateSkillCategory(w http.ResponseWriter, r *http.Request)
+	// PatchSkillCategory Переименовать категорию навыков
+	// (PATCH /api/v1/skill-categories/{id})
+	PatchSkillCategory(w http.ResponseWriter, r *http.Request, id DictionaryId)
 	// ListSkills Список навыков
 	// (GET /api/v1/skills)
 	ListSkills(w http.ResponseWriter, r *http.Request, params ListSkillsParams)
+	// CreateSkill Создать навык
+	// (POST /api/v1/skills)
+	CreateSkill(w http.ResponseWriter, r *http.Request)
+	// PatchSkill Изменить или переключить активность навыка
+	// (PATCH /api/v1/skills/{id})
+	PatchSkill(w http.ResponseWriter, r *http.Request, id DictionaryId)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -1139,9 +1209,33 @@ func (_ Unimplemented) ListSkillCategories(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CreateSkillCategory Создать категорию навыков
+// (POST /api/v1/skill-categories)
+func (_ Unimplemented) CreateSkillCategory(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchSkillCategory Переименовать категорию навыков
+// (PATCH /api/v1/skill-categories/{id})
+func (_ Unimplemented) PatchSkillCategory(w http.ResponseWriter, r *http.Request, id DictionaryId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListSkills Список навыков
 // (GET /api/v1/skills)
 func (_ Unimplemented) ListSkills(w http.ResponseWriter, r *http.Request, params ListSkillsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSkill Создать навык
+// (POST /api/v1/skills)
+func (_ Unimplemented) CreateSkill(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchSkill Изменить или переключить активность навыка
+// (PATCH /api/v1/skills/{id})
+func (_ Unimplemented) PatchSkill(w http.ResponseWriter, r *http.Request, id DictionaryId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1344,6 +1438,46 @@ func (siw *ServerInterfaceWrapper) ListSkillCategories(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// CreateSkillCategory operation middleware
+func (siw *ServerInterfaceWrapper) CreateSkillCategory(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSkillCategory(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchSkillCategory operation middleware
+func (siw *ServerInterfaceWrapper) PatchSkillCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id DictionaryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchSkillCategory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSkills operation middleware
 func (siw *ServerInterfaceWrapper) ListSkills(w http.ResponseWriter, r *http.Request) {
 
@@ -1433,6 +1567,46 @@ func (siw *ServerInterfaceWrapper) ListSkills(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListSkills(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSkill operation middleware
+func (siw *ServerInterfaceWrapper) CreateSkill(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSkill(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchSkill operation middleware
+func (siw *ServerInterfaceWrapper) PatchSkill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id DictionaryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchSkill(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1566,7 +1740,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/skills", wrapper.ListSkills)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/skills", wrapper.CreateSkill)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/skills/{id}", wrapper.PatchSkill)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/skill-categories", wrapper.ListSkillCategories)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/skill-categories", wrapper.CreateSkillCategory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/skill-categories/{id}", wrapper.PatchSkillCategory)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/fact-types", wrapper.ListFactTypes)
@@ -1620,6 +1806,8 @@ type BatchBadRequestApplicationProblemPlusJSONResponse struct {
 	Headers BatchBadRequestResponseHeaders
 }
 
+type ConflictApplicationProblemPlusJSONResponse Problem
+
 type ForbiddenResponseHeaders struct {
 	XRequestID string
 }
@@ -1646,6 +1834,10 @@ type MatrixNotFoundApplicationProblemPlusJSONResponse struct {
 
 	Headers MatrixNotFoundResponseHeaders
 }
+
+type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type PayloadTooLargeApplicationProblemPlusJSONResponse Problem
 
 type TrackNotFoundResponseHeaders struct {
 	XRequestID string
@@ -2122,6 +2314,283 @@ func (response ListSkillCategories500ApplicationProblemPlusJSONResponse) VisitLi
 	return err
 }
 
+type CreateSkillCategoryRequestObject struct {
+	Body *CreateSkillCategoryJSONRequestBody
+}
+
+type CreateSkillCategoryResponseObject interface {
+	VisitCreateSkillCategoryResponse(w http.ResponseWriter) error
+}
+
+type CreateSkillCategory201ResponseHeaders struct {
+	Location string
+}
+
+type CreateSkillCategory201JSONResponse struct {
+	Body    SkillCategory
+	Headers CreateSkillCategory201ResponseHeaders
+}
+
+func (response CreateSkillCategory201JSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkillCategory400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory400ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkillCategory409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory409ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkillCategory413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory413ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkillCategory422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory422ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkillCategory500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory500ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategoryRequestObject struct {
+	Id   DictionaryId `json:"id"`
+	Body *PatchSkillCategoryApplicationMergePatchPlusJSONRequestBody
+}
+
+type PatchSkillCategoryResponseObject interface {
+	VisitPatchSkillCategoryResponse(w http.ResponseWriter) error
+}
+
+type PatchSkillCategory200JSONResponse SkillCategory
+
+func (response PatchSkillCategory200JSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory400ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory404ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory409ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory413ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory422ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory500ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListSkillsRequestObject struct {
 	Params ListSkillsParams
 }
@@ -2213,6 +2682,283 @@ func (response ListSkills500ApplicationProblemPlusJSONResponse) VisitListSkillsR
 	return err
 }
 
+type CreateSkillRequestObject struct {
+	Body *CreateSkillJSONRequestBody
+}
+
+type CreateSkillResponseObject interface {
+	VisitCreateSkillResponse(w http.ResponseWriter) error
+}
+
+type CreateSkill201ResponseHeaders struct {
+	Location string
+}
+
+type CreateSkill201JSONResponse struct {
+	Body    Skill
+	Headers CreateSkill201ResponseHeaders
+}
+
+func (response CreateSkill201JSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkill400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill400ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkill404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill404ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkill409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill409ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkill413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill413ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkill422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill422ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSkill500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill500ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillRequestObject struct {
+	Id   DictionaryId `json:"id"`
+	Body *PatchSkillApplicationMergePatchPlusJSONRequestBody
+}
+
+type PatchSkillResponseObject interface {
+	VisitPatchSkillResponse(w http.ResponseWriter) error
+}
+
+type PatchSkill200JSONResponse Skill
+
+func (response PatchSkill200JSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill400ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill404ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill413ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill422ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill500ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListFactTypes Список типов фактов
@@ -2227,9 +2973,21 @@ type StrictServerInterface interface {
 	// ListSkillCategories Список категорий навыков
 	// (GET /api/v1/skill-categories)
 	ListSkillCategories(ctx context.Context, request ListSkillCategoriesRequestObject) (ListSkillCategoriesResponseObject, error)
+	// CreateSkillCategory Создать категорию навыков
+	// (POST /api/v1/skill-categories)
+	CreateSkillCategory(ctx context.Context, request CreateSkillCategoryRequestObject) (CreateSkillCategoryResponseObject, error)
+	// PatchSkillCategory Переименовать категорию навыков
+	// (PATCH /api/v1/skill-categories/{id})
+	PatchSkillCategory(ctx context.Context, request PatchSkillCategoryRequestObject) (PatchSkillCategoryResponseObject, error)
 	// ListSkills Список навыков
 	// (GET /api/v1/skills)
 	ListSkills(ctx context.Context, request ListSkillsRequestObject) (ListSkillsResponseObject, error)
+	// CreateSkill Создать навык
+	// (POST /api/v1/skills)
+	CreateSkill(ctx context.Context, request CreateSkillRequestObject) (CreateSkillResponseObject, error)
+	// PatchSkill Изменить или переключить активность навыка
+	// (PATCH /api/v1/skills/{id})
+	PatchSkill(ctx context.Context, request PatchSkillRequestObject) (PatchSkillResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2378,6 +3136,70 @@ func (sh *strictHandler) ListSkillCategories(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// CreateSkillCategory operation middleware
+func (sh *strictHandler) CreateSkillCategory(w http.ResponseWriter, r *http.Request) {
+	var request CreateSkillCategoryRequestObject
+
+	var body CreateSkillCategoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSkillCategory(ctx, request.(CreateSkillCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSkillCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSkillCategoryResponseObject); ok {
+		if err := validResponse.VisitCreateSkillCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchSkillCategory operation middleware
+func (sh *strictHandler) PatchSkillCategory(w http.ResponseWriter, r *http.Request, id DictionaryId) {
+	var request PatchSkillCategoryRequestObject
+
+	request.Id = id
+
+	var body PatchSkillCategoryApplicationMergePatchPlusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchSkillCategory(ctx, request.(PatchSkillCategoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchSkillCategory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchSkillCategoryResponseObject); ok {
+		if err := validResponse.VisitPatchSkillCategoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListSkills operation middleware
 func (sh *strictHandler) ListSkills(w http.ResponseWriter, r *http.Request, params ListSkillsParams) {
 	var request ListSkillsRequestObject
@@ -2397,6 +3219,70 @@ func (sh *strictHandler) ListSkills(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListSkillsResponseObject); ok {
 		if err := validResponse.VisitListSkillsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSkill operation middleware
+func (sh *strictHandler) CreateSkill(w http.ResponseWriter, r *http.Request) {
+	var request CreateSkillRequestObject
+
+	var body CreateSkillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSkill(ctx, request.(CreateSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSkillResponseObject); ok {
+		if err := validResponse.VisitCreateSkillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchSkill operation middleware
+func (sh *strictHandler) PatchSkill(w http.ResponseWriter, r *http.Request, id DictionaryId) {
+	var request PatchSkillRequestObject
+
+	request.Id = id
+
+	var body PatchSkillApplicationMergePatchPlusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchSkill(ctx, request.(PatchSkillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchSkill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchSkillResponseObject); ok {
+		if err := validResponse.VisitPatchSkillResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

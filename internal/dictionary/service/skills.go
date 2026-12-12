@@ -57,7 +57,10 @@ func (s *Service) UpdateSkill(ctx context.Context, id uuid.UUID, params model.Up
 	if err := validateNonZeroUUID("id", id); err != nil {
 		return model.Skill{}, err
 	}
-	if err := validateNonBlankString("name", params.Name); err != nil {
+	if err := validateDictionaryName(params.Name); err != nil {
+		return model.Skill{}, err
+	}
+	if err := validateDictionaryText("description", params.Description); err != nil {
 		return model.Skill{}, err
 	}
 	if err := validateNonZeroUUID("category_id", params.CategoryID); err != nil {
@@ -69,6 +72,33 @@ func (s *Service) UpdateSkill(ctx context.Context, id uuid.UUID, params model.Up
 	skill, err := s.repository.UpdateSkill(ctx, id, params)
 	if err != nil {
 		return model.Skill{}, fmt.Errorf("update skill: %w", err)
+	}
+	return skill, nil
+}
+
+// PatchSkill изменяет только переданные поля, включая состояние активности.
+func (s *Service) PatchSkill(ctx context.Context, id uuid.UUID, params model.PatchSkillParams) (model.Skill, error) {
+	if err := validateNonZeroUUID("id", id); err != nil {
+		return model.Skill{}, err
+	}
+	if params.Name != nil {
+		if err := validateDictionaryName(*params.Name); err != nil {
+			return model.Skill{}, err
+		}
+	}
+	if params.Description != nil {
+		if err := validateDictionaryText("description", *params.Description); err != nil {
+			return model.Skill{}, err
+		}
+	}
+	if params.CategoryID != nil {
+		if _, err := s.GetSkillCategoryByID(ctx, *params.CategoryID); err != nil {
+			return model.Skill{}, fmt.Errorf("patch skill: %w", err)
+		}
+	}
+	skill, err := s.repository.PatchSkill(ctx, id, params)
+	if err != nil {
+		return model.Skill{}, fmt.Errorf("patch skill: %w", err)
 	}
 	return skill, nil
 }

@@ -38,6 +38,8 @@ RUN apk add --no-cache ca-certificates \
 
 COPY --from=build /screener ./screener
 COPY --from=build /seed ./seed
+# Схемы для проверки запросов записи загружаются при запуске приложения.
+COPY api/openapi.yaml ./api/openapi.yaml
 
 USER appuser:appgroup
 
