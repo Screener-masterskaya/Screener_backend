@@ -1,0 +1,155 @@
+package seed
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"testing"
+	"time"
+
+	dictionaryseed "github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
+	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+// startDatabase поднимает PostgreSQL в контейнере и применяет все миграции.
+func startDatabase(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	container, err := tcpostgres.Run(ctx, "postgres:18.7-alpine3.24",
+		tcpostgres.WithDatabase("demo"),
+		tcpostgres.WithUsername("demo"),
+		tcpostgres.WithPassword("test-password"),
+		tcpostgres.BasicWaitStrategies(),
+	)
+	if container != nil {
+		t.Cleanup(func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cleanupCancel()
+			assert.NoError(t, container.Terminate(cleanupCtx))
+		})
+	}
+	require.NoError(t, err, "start test postgres")
+
+	databaseURL, err := container.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	db, err := sql.Open("pgx", databaseURL)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, db.Close()) }()
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS("../../../migrations"))
+	require.NoError(t, err)
+	_, err = provider.Up(ctx)
+	require.NoError(t, err, "apply migrations")
+
+	pool, err := pgxpool.New(ctx, databaseURL)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// applyAll прогоняет базовые seed'ы и демо-seed, как cmd/seed --demo.
+func applyAll(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	require.NoError(t, dictionaryseed.Apply(t.Context(), dictionaryseed.PostgresStore{Pool: pool}))
+	_, err := matrixseed.Apply(t.Context(), matrixseed.PostgresStore{Pool: pool})
+	require.NoError(t, err)
+	require.NoError(t, Apply(t.Context(), PostgresStore{Pool: pool}))
+}
+
+func scalar(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	require.NoError(t, pool.QueryRow(t.Context(), query, args...).Scan(&n))
+	return n
+}
+
+// itemsSnapshot фиксирует оценки assessment'а для сравнения между прогонами.
+func itemsSnapshot(t *testing.T, pool *pgxpool.Pool, assessmentID uuid.UUID) map[uuid.UUID]string {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), `
+		SELECT requirement_id, COALESCE(score::text, 'null') FROM assessment_items
+		WHERE assessment_id = $1 ORDER BY requirement_id`, assessmentID)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	out := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var score string
+		require.NoError(t, rows.Scan(&id, &score))
+		out[id] = score
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+func TestDemoSeedAcceptance(t *testing.T) {
+	pool := startDatabase(t)
+	applyAll(t, pool)
+
+	managerID := UserID("demo-manager")
+	devID := UserID("demo-dev")
+
+	// Команда руководителя: demo-dev и ещё четверо, у всех manager_id заполнен.
+	assert.Equal(t, 5, scalar(t, pool, `SELECT count(*) FROM users WHERE manager_id = $1`, managerID))
+	assert.Equal(t, 1, scalar(t, pool, `SELECT count(*) FROM users WHERE id = $1 AND manager_id = $2`, devID, managerID))
+	assert.Equal(t, 1, scalar(t, pool, `SELECT count(*) FROM users WHERE id = $1 AND role = 'manager' AND manager_id IS NULL`, managerID))
+	assert.Equal(t, len(users), scalar(t, pool, `SELECT count(*) FROM users`))
+
+	// У demo-dev есть трек backend с current e2 и target e3.
+	trackID := TrackID("demo-dev", "backend")
+	assert.Equal(t, 1, scalar(t, pool, `
+		SELECT count(*) FROM user_matrices um
+		JOIN levels cur ON cur.id = um.current_level_id AND cur.key = 'e2'
+		JOIN levels tgt ON tgt.id = um.target_level_id AND tgt.key = 'e3'
+		WHERE um.id = $1 AND um.user_id = $2`, trackID, devID))
+
+	// Заполненный self-assessment за демо-период: 60–70% требований с оценками.
+	assessmentID := AssessmentID("demo-dev", "backend", DemoPeriod().From, DemoPeriod().To)
+	total := scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1`, assessmentID)
+	answered := scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1 AND score IS NOT NULL`, assessmentID)
+	require.Greater(t, total, 0)
+	assert.GreaterOrEqual(t, 100*answered/total, 60)
+	assert.LessOrEqual(t, 100*answered/total, 70)
+
+	// Ненулевой current: есть положительные оценки; не все максимальные и не все нулевые.
+	assert.Greater(t, scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1 AND score > 0`, assessmentID), 0)
+	assert.Greater(t, scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1 AND score = 0`, assessmentID), 0)
+	assert.Equal(t, 0, scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1 AND score = 4`, assessmentID))
+
+	// Минимум 3 навыка ниже target (уровень e3).
+	belowTarget := scalar(t, pool, `
+		SELECT count(*) FROM (
+			SELECT ms.skill_id
+			FROM assessment_items ai
+			JOIN level_requirements r ON r.matrix_version_id = ai.matrix_version_id AND r.id = ai.requirement_id
+			JOIN matrix_skills ms ON ms.matrix_version_id = r.matrix_version_id AND ms.id = r.matrix_skill_id
+			JOIN levels l ON l.matrix_version_id = r.matrix_version_id AND l.id = r.level_id
+			WHERE ai.assessment_id = $1 AND l.key = 'e3' AND ai.score IS NOT NULL
+			GROUP BY ms.skill_id
+			HAVING avg(ai.score) < 3
+		) gaps`, assessmentID)
+	assert.GreaterOrEqual(t, belowTarget, 3)
+
+	// Повторный seed: те же ID, ни одной новой строки, оценки не изменились.
+	before := itemsSnapshot(t, pool, assessmentID)
+	applyAll(t, pool)
+
+	assert.Equal(t, len(users), scalar(t, pool, `SELECT count(*) FROM users`))
+	assert.Equal(t, len(tracks), scalar(t, pool, `SELECT count(*) FROM user_matrices`))
+	assert.Equal(t, 1, scalar(t, pool, `SELECT count(*) FROM assessments`))
+	assert.Equal(t, 1, scalar(t, pool, `SELECT count(*) FROM assessments WHERE id = $1`, assessmentID))
+	assert.Equal(t, total, scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1`, assessmentID))
+	assert.Equal(t, before, itemsSnapshot(t, pool, assessmentID))
+}
