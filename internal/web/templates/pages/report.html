@@ -1,0 +1,59 @@
+{{define "content"}}
+{{template "page-header" dict "Title" .Title}}
+{{$report := .Data.Report}}
+<p class="text-sm text-slate-600">Период: <time>{{$report.PeriodFrom}}</time> — <time>{{$report.PeriodTo}}</time></p>
+<div id="report-progress" class="mt-3" aria-live="polite">{{template "report-progress" $report}}</div>
+
+
+<div id="report-answers" class="mt-3 grid gap-4">
+  {{range .Data.Groups}}
+  <section class="card wrap-anywhere">
+    <h2 class="text-lg font-semibold">{{.Name}}</h2>
+    {{range .Items}}
+    {{$action := printf "/reports/%s/items/%s?%s" $report.Track.ID .RequirementID $.Data.Query}}
+    <form method="post" action="{{$action}}" hx-post="{{$action}}"
+          hx-trigger="submit, change, input delay:500ms target:textarea"
+          hx-sync="#report-answers:queue all" hx-target="#save-{{.RequirementID}}"
+          class="mt-3 grid gap-2">
+      <h3 class="font-medium">{{.SkillName}}</h3>
+      <p>{{.Criterion}}</p>
+      <label>Оценка
+        <select name="score" class="input">
+          <option value=""{{if not .Score}} selected{{end}}>Без оценки</option>
+          <option value="0"{{if scoreIs .Score 0}} selected{{end}}>Не владею</option>
+          {{$item := .}}
+          {{range $report.Levels}}
+          {{if le .Score $report.MaxLevel}}
+          <option value="{{.Score}}"{{if scoreIs $item.Score .Score}} selected{{end}}>{{.Name}}</option>
+          {{end}}
+          {{end}}
+        </select>
+      </label>
+      <label>Комментарий
+        <textarea name="comment" class="input" rows="2" maxlength="4000">{{.Comment}}</textarea>
+      </label>
+      <div class="flex flex-wrap items-center gap-2">
+        <button class="btn btn-secondary">Сохранить</button>
+        <span class="htmx-indicator text-sm">Сохраняем…</span>
+        <span id="save-{{.RequirementID}}" role="status" class="text-sm"></span>
+      </div>
+    </form>
+    {{end}}
+  </section>
+  {{else}}
+  {{template "empty-state" dict "Title" "Нет требований" "Text" "В выбранной матрице пока нет активных требований."}}
+  {{end}}
+</div>
+{{end}}
+
+{{define "report-progress"}}
+<p>Оценено {{.Answered}} из {{.Total}}</p>
+{{if .Total}}<progress class="w-full" value="{{.Answered}}" max="{{.Total}}" aria-label="Прогресс заполнения"></progress>{{end}}
+{{end}}
+
+{{define "report-saved"}}
+Сохранено
+<div id="report-progress" class="mt-3" aria-live="polite" hx-swap-oob="true">{{template "report-progress" .}}</div>
+{{end}}
+
+{{define "report-save-error"}}{{.}}{{end}}

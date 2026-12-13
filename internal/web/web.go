@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
@@ -55,7 +56,8 @@ type Options struct {
 	// MatrixReader enables the matrix library when provided.
 	MatrixReader catalog.Reader
 	// HomeMiddleware establishes the demo owner on the root page.
-	HomeMiddleware func(http.Handler) http.Handler
+	HomeMiddleware  func(http.Handler) http.Handler
+	AssessmentStore api.AssessmentStore
 }
 
 // navLink is a navigation entry prepared for the layout.
@@ -74,19 +76,21 @@ type page struct {
 
 // Handler renders the UI pages and serves static files.
 type Handler struct {
-	log          *slog.Logger
-	pages        map[string]*template.Template
-	static       http.Handler
-	uiKit        bool
-	nav          []navItem
-	matrixReader catalog.Reader
-	homeHandler  http.Handler
+	log              *slog.Logger
+	pages            map[string]*template.Template
+	static           http.Handler
+	uiKit            bool
+	nav              []navItem
+	reportStore      api.AssessmentStore
+	reportMiddleware func(http.Handler) http.Handler
+	matrixReader     catalog.Reader
+	homeHandler      http.Handler
 }
 
 // New parses all templates once. A broken template fails here, at startup,
 // instead of on the first request that uses it.
 func New(log *slog.Logger, opts Options) (*Handler, error) {
-	base, err := template.New("").Funcs(template.FuncMap{"dict": dict}).
+	base, err := template.New("").Funcs(template.FuncMap{"dict": dict, "scoreIs": scoreIs}).
 		ParseFS(assets, "templates/layout.html", "templates/components.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout: %w", err)
@@ -125,12 +129,14 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 	}
 
 	handler := &Handler{
-		log:          log,
-		pages:        pages,
-		matrixReader: opts.MatrixReader,
-		static:       http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
-		uiKit:        opts.UIKit,
-		nav:          nav,
+		log:              log,
+		pages:            pages,
+		matrixReader:     opts.MatrixReader,
+		reportStore:      opts.AssessmentStore,
+		reportMiddleware: opts.HomeMiddleware,
+		static:           http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
+		uiKit:            opts.UIKit,
+		nav:              nav,
 	}
 	handler.homeHandler = http.HandlerFunc(handler.home)
 	if opts.HomeMiddleware != nil {
@@ -146,6 +152,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Method(http.MethodGet, "/", h.homeHandler)
 		if h.matrixReader != nil {
 			r.Get(matricesNav.Href, h.matrices)
+			if h.reportStore != nil && h.reportMiddleware != nil {
+				h.reportRoutes(r.With(http.NewCrossOriginProtection().Handler, h.reportMiddleware))
+			}
 		}
 		if h.uiKit {
 			r.Get("/ui-kit", h.uiKitPage)
@@ -153,6 +162,10 @@ func (h *Handler) Routes(r chi.Router) {
 		}
 	})
 	r.Handle("/static/*", h.static)
+	// Browsers probe this URL even when the layout does not declare an icon.
+	r.Get("/favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
@@ -199,6 +212,10 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, nam
 
 // renderFragment executes a single named template of a page, for HTMX responses.
 func (h *Handler) renderFragment(w http.ResponseWriter, r *http.Request, name, fragment string, data any) {
+	h.renderFragmentStatus(w, r, http.StatusOK, name, fragment, data)
+}
+
+func (h *Handler) renderFragmentStatus(w http.ResponseWriter, r *http.Request, status int, name, fragment string, data any) {
 	t, ok := h.pages[name]
 	if !ok {
 		h.serverError(w, r, fmt.Errorf("page %q not found", name))
@@ -211,7 +228,7 @@ func (h *Handler) renderFragment(w http.ResponseWriter, r *http.Request, name, f
 		return
 	}
 
-	writeHTML(w, http.StatusOK, &buf)
+	writeHTML(w, status, &buf)
 }
 
 // serverError logs err and shows the error page. If even the error page fails,

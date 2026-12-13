@@ -1,0 +1,29 @@
+{{define "content"}}
+{{template "page-header" dict "Title" .Title}}
+{{with .Data}}
+<section class="card wrap-anywhere">
+  <h2 class="text-lg font-semibold">{{.Matrix.Name}}</h2>
+  {{with .Error}}<p role="alert" class="mt-3">{{.}}</p>{{end}}
+  {{if .Matrix.Levels}}
+  <form method="post" class="mt-3 grid gap-3">
+    <label>Текущий уровень
+      <select name="current_level_id" class="input" required>
+        {{range .Matrix.Levels}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <label>Целевой уровень
+      <select name="target_level_id" class="input" required>
+        {{range .Matrix.Levels}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <label>Квартал
+      <input name="period" class="input" value="{{.Quarter}}" pattern="[0-9]{4}-Q[1-4]" required>
+    </label>
+    <button class="btn btn-primary">Открыть отчёт</button>
+  </form>
+  {{else}}
+  <p>В матрице пока нет уровней.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

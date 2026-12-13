@@ -1,0 +1,102 @@
+package web
+
+import (
+	"context"
+	"crypto/sha256"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Screener-masterskaya/Screener_backend/internal/api"
+	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
+	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
+	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
+)
+
+type reportTestStore struct {
+	api.AssessmentStore
+	report assessment.Report
+}
+
+func (s *reportTestStore) Get(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error) {
+	return s.report, nil
+}
+
+func (s *reportTestStore) Save(_ context.Context, _, _ uuid.UUID, _ assessment.Period, answers []assessment.Answer) (assessment.Report, error) {
+	if answers[0].Score == nil || *answers[0].Score > s.report.MaxLevel {
+		return assessment.Report{}, assessment.ErrInvalidItems
+	}
+	s.report.Items[0].Answer = answers[0]
+	s.report.Answered = 1
+	return s.report, nil
+}
+
+type reportTestSession struct {
+	demosession.Store
+}
+
+func (reportTestSession) CreateUser(context.Context, [sha256.Size]byte, time.Time) (uuid.UUID, error) {
+	return uuid.New(), nil
+}
+
+func TestReportScaleAndAutosave(t *testing.T) {
+	track, requirement := uuid.New(), uuid.New()
+	zero := 0
+	store := &reportTestStore{report: assessment.Report{
+		Track: assessment.Track{ID: track}, Total: 1, MaxLevel: 8,
+		Items: []assessment.Item{{Answer: assessment.Answer{RequirementID: requirement, Score: &zero}, GroupName: "Данные", Criterion: "Требование"}},
+	}}
+	for i := 1; i <= 8; i++ {
+		store.report.Levels = append(store.report.Levels, assessment.Level{Score: i, Name: "Уровень " + string(rune('0'+i))})
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	h, err := New(log, Options{
+		MatrixReader:    struct{ catalog.Reader }{},
+		HomeMiddleware:  demosession.Middleware(reportTestSession{}, log, false),
+		AssessmentStore: store,
+	})
+	require.NoError(t, err)
+	r := chi.NewRouter()
+	h.Routes(r)
+	pageURL := "/reports/" + track.String() + "?period=2026-Q4"
+	itemURL := "/reports/" + track.String() + "/items/" + requirement.String() + "?period=2026-Q4"
+	get := func() string {
+		t.Helper()
+		res := httptest.NewRecorder()
+		r.ServeHTTP(res, httptest.NewRequest(http.MethodGet, pageURL, nil))
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		return res.Body.String()
+	}
+	page := get()
+	require.Contains(t, page, "Данные")
+	require.Contains(t, page, `value="0" selected>Не владею`)
+	require.Contains(t, page, `value="8">Уровень 8`)
+	require.NotContains(t, page, `value="9"`)
+
+	save := func(score string) *httptest.ResponseRecorder {
+		form := url.Values{"score": {score}, "comment": {"Проверено"}}
+		req := httptest.NewRequest(http.MethodPost, itemURL, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		res := httptest.NewRecorder()
+		r.ServeHTTP(res, req)
+		return res
+	}
+	res := save("8")
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	require.Contains(t, res.Body.String(), `hx-swap-oob="true"`)
+	require.Contains(t, res.Body.String(), "Оценено 1 из 1")
+	require.Equal(t, http.StatusUnprocessableEntity, save("9").Code)
+	page = get()
+	require.Contains(t, page, `value="8" selected>Уровень 8`)
+	require.Contains(t, page, "Проверено")
+}
