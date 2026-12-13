@@ -1,4 +1,6 @@
 // Command seed validates or loads the system dictionary catalog and matrix templates.
+// С флагом --demo после базовых данных загружаются демо-пользователи и заполненный
+// self-assessment demo-dev (см. internal/demo/seed).
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
+	demoseed "github.com/Screener-masterskaya/Screener_backend/internal/demo/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
 	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/postgres"
@@ -24,12 +27,12 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out, errOut io.Writer) int {
-	if len(args) > 1 || (len(args) == 1 && args[0] != "--check") {
-		fmt.Fprintln(errOut, "usage: seed [--check]")
+	if len(args) > 1 || (len(args) == 1 && args[0] != "--check" && args[0] != "--demo") {
+		fmt.Fprintln(errOut, "usage: seed [--check|--demo]")
 		return 2
 	}
-	if len(args) == 0 {
-		return importCatalog(ctx, out, errOut)
+	if len(args) == 0 || args[0] == "--demo" {
+		return importCatalog(ctx, out, errOut, len(args) == 1)
 	}
 	catalog, err := seed.Load()
 	if err != nil {
@@ -52,7 +55,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-func importCatalog(ctx context.Context, out, errOut io.Writer) int {
+func importCatalog(ctx context.Context, out, errOut io.Writer, demo bool) int {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -81,5 +84,14 @@ func importCatalog(ctx context.Context, out, errOut io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(out, "Matrix templates applied: published %v, unchanged %v\n", report.Published, report.Unchanged)
+
+	if demo {
+		// Демо-данные ссылаются на опубликованные версии матриц, поэтому идут последними.
+		if err := demoseed.Apply(ctx, demoseed.PostgresStore{Pool: pool}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintln(out, "Demo data applied: demo-manager with team, demo-dev self-assessment")
+	}
 	return 0
 }

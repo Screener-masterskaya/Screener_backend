@@ -71,10 +71,15 @@ migrate-create:
 test-migrations:
 	sh scripts/test-migrations.sh
 
-.PHONY: seed seed-check
+.PHONY: seed seed-check seed-demo
 
 seed-check:
 	go run ./cmd/seed --check
 
 seed:
 	docker compose run --rm -T --build seed
+
+# seed-demo дополнительно загружает демо-пользователей и отчёт demo-dev.
+# Повторный запуск идемпотентен: ID и оценки не меняются.
+seed-demo:
+	docker compose run --rm -T --build seed ./seed --demo
