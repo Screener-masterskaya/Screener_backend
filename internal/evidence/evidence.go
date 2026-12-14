@@ -1,0 +1,210 @@
+// Package evidence stores facts of work that back up skill assessments (#59).
+//
+// Statuses and transitions follow docs/design/evidence-assessment-lifecycle.md, § 1:
+// a manual fact is accepted at once, an imported one waits as suggested for the
+// owner's decision, and rejected is terminal. Every status change is written to
+// audit_logs in the same transaction.
+package evidence
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+var (
+	// ErrNotFound means the fact does not exist or belongs to another user;
+	// the two cases are not told apart, so foreign IDs are not disclosed.
+	ErrNotFound = errors.New("evidence not found")
+	// ErrInvalid means the input breaks a rule of the fact or its links.
+	ErrInvalid = errors.New("evidence is invalid")
+	// ErrTransition means the action is not allowed from the current status.
+	ErrTransition = errors.New("status transition is not allowed")
+)
+
+// Status is the state of a fact in its lifecycle.
+type Status string
+
+const (
+	StatusSuggested Status = "suggested"
+	StatusAccepted  Status = "accepted"
+	StatusEdited    Status = "edited"
+	StatusRejected  Status = "rejected"
+)
+
+// UsableForAssessment tells whether the fact may justify a new assessment:
+// suggested and rejected facts may not (lifecycle, § 1).
+func (s Status) UsableForAssessment() bool {
+	return s == StatusAccepted || s == StatusEdited
+}
+
+// Action is what the owner does with a fact.
+type Action string
+
+const (
+	// ActionAccept accepts a suggested fact as is.
+	ActionAccept Action = "accept"
+	// ActionEdit changes the fact; on a suggested fact it means "accept with changes".
+	ActionEdit Action = "edit"
+	// ActionReject declines a suggested fact.
+	ActionReject Action = "reject"
+	// ActionWithdraw takes back an accepted or edited fact.
+	ActionWithdraw Action = "withdraw"
+)
+
+// transitions is the full state machine; anything not listed is forbidden.
+// rejected has no way out.
+var transitions = map[Status]map[Action]Status{
+	StatusSuggested: {ActionAccept: StatusAccepted, ActionEdit: StatusEdited, ActionReject: StatusRejected},
+	StatusAccepted:  {ActionEdit: StatusEdited, ActionWithdraw: StatusRejected},
+	StatusEdited:    {ActionEdit: StatusEdited, ActionWithdraw: StatusRejected},
+}
+
+// Next returns the status after the action or ErrTransition.
+func Next(from Status, action Action) (Status, error) {
+	to, ok := transitions[from][action]
+	if !ok {
+		return "", fmt.Errorf("%w: %s from %s", ErrTransition, action, from)
+	}
+	return to, nil
+}
+
+// SourceManual is the source of a fact created by hand.
+const SourceManual = "manual"
+
+// sources are the allowed values of Evidence.Source (ТЗ, п. 16).
+var sources = map[string]bool{
+	SourceManual: true, "github": true, "gitlab": true, "jira": true, "confluence": true,
+	"linear": true, "ai_import": true, "api": true, "other": true,
+}
+
+// Fields are the parts of a fact its owner may change.
+type Fields struct {
+	Title       string
+	Description string
+	FactTypeID  uuid.UUID
+	PeriodFrom  time.Time
+	PeriodTo    time.Time
+	SourceURL   *string
+}
+
+// NewEvidence is a fact to create by hand.
+type NewEvidence struct {
+	Fields
+	Source     string  // empty means manual
+	ExternalID *string // optional stable ID like "github:org/repo:pr:123"
+	Links      []LinkInput
+}
+
+// LinkInput links a fact to a skill, to a requirement of a track, or to both.
+type LinkInput struct {
+	SkillID       *uuid.UUID
+	RequirementID *uuid.UUID
+	TrackID       *uuid.UUID // user_matrix of the requirement; required with RequirementID
+	Reason        string
+	Confidence    *float64 // agents only; a manual link has none
+}
+
+// SkillLink is a stored link to a dictionary skill.
+type SkillLink struct {
+	SkillID    uuid.UUID
+	Reason     string
+	Confidence *float64
+	CreatedBy  uuid.UUID
+}
+
+// RequirementLink is a stored link to a requirement of a fixed matrix version.
+type RequirementLink struct {
+	RequirementID uuid.UUID
+	TrackID       uuid.UUID
+	VersionID     uuid.UUID
+	SkillID       uuid.UUID
+	Criterion     string // the requirement text when the link was made
+	Reason        string
+	Confidence    *float64
+	CreatedBy     uuid.UUID
+}
+
+// Evidence is a stored fact with its links.
+type Evidence struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	CreatedBy uuid.UUID
+	Fields
+	Source       string
+	ExternalID   *string
+	Status       Status
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Skills       []SkillLink
+	Requirements []RequirementLink
+}
+
+func (f Fields) validate() []string {
+	var problems []string
+	if strings.TrimSpace(f.Title) == "" {
+		problems = append(problems, "title is required")
+	}
+	if f.FactTypeID == uuid.Nil {
+		problems = append(problems, "fact_type_id is required")
+	}
+	if f.PeriodFrom.IsZero() || f.PeriodTo.IsZero() {
+		problems = append(problems, "period_from and period_to are required")
+	} else if f.PeriodTo.Before(f.PeriodFrom) {
+		problems = append(problems, "period_from must not be after period_to")
+	}
+	if f.SourceURL != nil && strings.TrimSpace(*f.SourceURL) == "" {
+		problems = append(problems, "source_url must not be empty when set")
+	}
+	return problems
+}
+
+// validateManual checks a fact created by its owner.
+func (n NewEvidence) validateManual() error {
+	problems := n.Fields.validate()
+	if n.Source != "" && !sources[n.Source] {
+		problems = append(problems, fmt.Sprintf("unknown source %q", n.Source))
+	}
+	if n.ExternalID != nil && strings.TrimSpace(*n.ExternalID) == "" {
+		problems = append(problems, "external_id must not be empty when set")
+	}
+	if len(n.Links) == 0 {
+		problems = append(problems, "at least one link to a skill or a requirement is required")
+	}
+	for i, l := range n.Links {
+		for _, p := range l.validateManual() {
+			problems = append(problems, fmt.Sprintf("links[%d]: %s", i, p))
+		}
+	}
+	return invalid(problems)
+}
+
+func (l LinkInput) validateManual() []string {
+	var problems []string
+	if l.SkillID == nil && l.RequirementID == nil {
+		problems = append(problems, "a skill or a requirement is required")
+	}
+	if l.RequirementID != nil && l.TrackID == nil {
+		problems = append(problems, "track_id is required with requirement_id")
+	}
+	if l.RequirementID == nil && l.TrackID != nil {
+		problems = append(problems, "track_id is only allowed with requirement_id")
+	}
+	if strings.TrimSpace(l.Reason) == "" {
+		problems = append(problems, "reason is required")
+	}
+	if l.Confidence != nil {
+		problems = append(problems, "confidence is set only by an agent")
+	}
+	return problems
+}
+
+func invalid(problems []string) error {
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrInvalid, strings.Join(problems, "; "))
+}
