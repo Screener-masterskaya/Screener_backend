@@ -17,15 +17,15 @@ type Group struct {
 }
 
 type GroupResult struct {
-	ID      uuid.UUID
-	Name    string
-	Current float64
-	Target  float64
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Current float64   `json:"current"`
+	Target  float64   `json:"target"`
 }
 
 type Profile struct {
-	MaxLevel int
-	Groups   []GroupResult
+	MaxLevel int           `json:"maxLevel"`
+	Groups   []GroupResult `json:"groups"`
 }
 
 // Aggregate takes the level count and ordered groups of the selected matrix version.
