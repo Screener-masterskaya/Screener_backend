@@ -33,7 +33,8 @@ tags:
     description: Контекст роста и импорт фактов.
   - name: matrices
     description: Библиотека опубликованных матриц
-
+  - name: demo-reports
+    description: Персональные отчёты. Без действующей cookie создаётся новый демо-владелец.
 paths:
   /api/v1/matrices:
     get:
@@ -334,6 +335,89 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '422':
           $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/me/profile:
+    get:
+      operationId: getCompetencyProfile
+      tags: [demo-reports]
+      summary: Получить профиль компетенций за период
+      description: |
+        Владелец трека определяется по сессии. Укажите квартал period или
+        обе даты period_from и period_to включительно. При наличии черновика
+        используется он, иначе берётся последний отправленный отчёт за этот период.
+        До первого сохранения профиль строится по требованиям активных навыков
+        версии трека. Чтение профиля не создаёт отчёт.
+      parameters:
+        - name: track_id
+          in: query
+          required: true
+          description: Идентификатор пользовательского трека.
+          schema: {type: string, format: uuid}
+        - name: period
+          in: query
+          description: Квартал в формате YYYY-Qn. Исключает передачу дат.
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-Q[1-4]$'
+          example: '2026-Q4'
+        - name: period_from
+          in: query
+          description: Начало периода, если не указан квартал.
+          schema: {type: string, format: date}
+        - name: period_to
+          in: query
+          description: Конец периода, не раньше period_from.
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Профиль по группам компетенций в порядке матрицы.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [maxLevel, groups]
+                properties:
+                  maxLevel:
+                    type: integer
+                    description: Число уровней в версии матрицы трека, максимум шкалы графика.
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, current, target]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        current:
+                          type: number
+                          minimum: 0
+                          description: Среднее выставленных оценок с учётом нулей. Без оценок равно нулю.
+                        target:
+                          type: number
+                          minimum: 0
+                          description: Среднее порядковых номеров уровней всех требований группы, включая требования без оценки.
+              example:
+                maxLevel: 8
+                groups:
+                  - id: '550e8400-e29b-41d4-a716-446655440000'
+                    name: Базы данных
+                    current: 1.5
+                    target: 3
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Не удалось определить владельца сессии.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Трек не найден или принадлежит другому пользователю.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/Internal'
   /api/v1/me/growth-context:
