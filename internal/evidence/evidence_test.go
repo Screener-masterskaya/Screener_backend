@@ -75,6 +75,12 @@ func TestValidateManual(t *testing.T) {
 		{name: "track without requirement", change: func(n *NewEvidence) { n.Links[0].TrackID = ptr(uuid.New()) }, wantErr: "track_id is only allowed"},
 		{name: "link without reason", change: func(n *NewEvidence) { n.Links[0].Reason = "" }, wantErr: "reason is required"},
 		{name: "manual link with confidence", change: func(n *NewEvidence) { n.Links[0].Confidence = ptr(0.9) }, wantErr: "confidence is set only by an agent"},
+		{name: "override id without revision", change: func(n *NewEvidence) {
+			n.Links[0] = LinkInput{RequirementID: ptr(uuid.New()), TrackID: ptr(uuid.New()), OverrideID: ptr(uuid.New()), Reason: "r"}
+		}, wantErr: "override_id and override_revision go together"},
+		{name: "override on a skill link", change: func(n *NewEvidence) {
+			n.Links[0].OverrideID, n.Links[0].OverrideRevision = ptr(uuid.New()), ptr(1)
+		}, wantErr: "override is only allowed with requirement_id"},
 	}
 
 	for _, tt := range tests {

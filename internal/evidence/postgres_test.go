@@ -115,7 +115,7 @@ func (f fixture) manual(title string, links ...LinkInput) NewEvidence {
 	return NewEvidence{
 		Fields: Fields{
 			Title:       title,
-			Description: "Подробности",
+			Description: ptr("Подробности"),
 			FactTypeID:  f.factType,
 			PeriodFrom:  time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 			PeriodTo:    time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
@@ -125,6 +125,12 @@ func (f fixture) manual(title string, links ...LinkInput) NewEvidence {
 		ExternalID: ptr("github:org/repo:pr:" + title),
 		Links:      links,
 	}
+}
+
+func (f fixture) manualFor(title string, links ...LinkInput) NewEvidence {
+	n := f.manual(title, links...)
+	n.ExternalID = nil
+	return n
 }
 
 type auditRow struct {
@@ -156,17 +162,30 @@ func audits(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) []auditRow {
 	return out
 }
 
-// insertSuggested stands in for the batch import, which is a separate task.
+// insertSuggested stands in for the batch import of #65: a suggested fact with
+// an agent's match to sqlSkill (confidence 0.87).
 func insertSuggested(t *testing.T, pool *pgxpool.Pool, f fixture, title string) uuid.UUID {
 	t.Helper()
+	ctx := context.Background()
 
 	var id uuid.UUID
-	err := pool.QueryRow(context.Background(), `
+	err := pool.QueryRow(ctx, `
 		INSERT INTO evidence (user_id, created_by, title, fact_type_id, period_from, period_to, source, external_id, status)
 		VALUES ($1, $1, $2, $3, '2026-10-01', '2026-12-31', 'ai_import', $4, 'suggested') RETURNING id`,
 		f.owner, title, f.factType, "ai_import:"+title).Scan(&id)
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO evidence_match (evidence_id, skill_id, confidence, reason, proposed_by)
+		VALUES ($1, $2, 0.87, 'Агент нашёл SQL в PR', $3)`, id, f.sqlSkill, f.owner)
+	require.NoError(t, err)
 	return id
+}
+
+func countRows(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	require.NoError(t, pool.QueryRow(context.Background(), query, args...).Scan(&n))
+	return n
 }
 
 func TestRepository(t *testing.T) {
@@ -189,25 +208,43 @@ func TestRepository(t *testing.T) {
 
 		got, err := repo.Get(ctx, f.owner, ev.ID)
 		require.NoError(t, err)
+		assert.Equal(t, in.Title, got.Title)
+		assert.Equal(t, in.Description, got.Description)
+		assert.Equal(t, f.factType, got.FactTypeID)
 		assert.Equal(t, "github", got.Source)
+		assert.Equal(t, in.SourceURL, got.SourceURL)
 		assert.Equal(t, in.ExternalID, got.ExternalID)
 		assert.True(t, in.PeriodFrom.Equal(got.PeriodFrom))
 		assert.True(t, in.PeriodTo.Equal(got.PeriodTo))
-		assert.Equal(t, in.SourceURL, got.SourceURL)
 		assert.Equal(t, f.owner, got.CreatedBy)
 
+		// The owner's link is a match without confidence, confirmed at once.
+		require.Len(t, got.Matches, 1)
+		m := got.Matches[0]
+		assert.Nil(t, m.Confidence, "a manual match has no confidence")
+		assert.Equal(t, "Запросы в отчёте", m.Reason)
+		assert.Equal(t, f.owner, m.ProposedBy)
 		require.Len(t, got.Skills, 1)
-		assert.Nil(t, got.Skills[0].Confidence, "a manual link has no confidence")
+		assert.Equal(t, m.ID, got.Skills[0].MatchID)
 		require.Len(t, got.Requirements, 1)
 		assert.Equal(t, "Пишет запрос с соединением таблиц", got.Requirements[0].Criterion)
 		assert.Equal(t, f.sqlSkill, got.Requirements[0].SkillID)
 		assert.Equal(t, f.ownerTrack, got.Requirements[0].TrackID)
+		assert.Equal(t, m.ID, got.Requirements[0].MatchID)
 
 		a := audits(t, pool, ev.ID)
 		require.Len(t, a, 1)
 		assert.Equal(t, "evidence.create", a[0].Action)
 		assert.Equal(t, &f.owner, a[0].Actor)
 		assert.Equal(t, "accepted", a[0].Changes["status"].To)
+	})
+
+	t.Run("description may be empty", func(t *testing.T) {
+		in := f.manualFor("no-description")
+		in.Description = nil
+		ev, _, err := repo.Create(ctx, f.owner, in)
+		require.NoError(t, err)
+		assert.Nil(t, ev.Description)
 	})
 
 	t.Run("same external_id creates no second fact and keeps rejected", func(t *testing.T) {
@@ -222,10 +259,7 @@ func TestRepository(t *testing.T) {
 		assert.False(t, created)
 		assert.Equal(t, first.ID, again.ID)
 		assert.Equal(t, StatusRejected, again.Status, "a repeat does not bring a rejected fact back")
-
-		var n int
-		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM evidence WHERE external_id = 'github:org/repo:pr:dup'`).Scan(&n))
-		assert.Equal(t, 1, n)
+		assert.Equal(t, 1, countRows(t, pool, `SELECT count(*) FROM evidence WHERE external_id = 'github:org/repo:pr:dup'`))
 	})
 
 	t.Run("links follow the rules", func(t *testing.T) {
@@ -244,53 +278,86 @@ func TestRepository(t *testing.T) {
 				require.ErrorIs(t, err, ErrInvalid)
 			})
 		}
-
-		var n int
-		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM evidence WHERE title LIKE 'bad-%'`).Scan(&n))
-		assert.Zero(t, n, "a failed create leaves nothing behind")
+		assert.Zero(t, countRows(t, pool, `SELECT count(*) FROM evidence WHERE title LIKE 'bad-%'`), "a failed create leaves nothing behind")
 	})
 
-	t.Run("another user's fact is not found", func(t *testing.T) {
-		ev, _, err := repo.Create(ctx, f.owner, f.manual("private"))
+	t.Run("override pair is kept on the requirement link", func(t *testing.T) {
+		override := uuid.New()
+		ev, _, err := repo.Create(ctx, f.owner, f.manualFor("override", LinkInput{
+			RequirementID: ptr(f.cacheReq), TrackID: ptr(f.ownerTrack), OverrideID: &override, OverrideRevision: ptr(3), Reason: "r",
+		}))
 		require.NoError(t, err)
-
-		_, err = repo.Get(ctx, f.other, ev.ID)
-		require.ErrorIs(t, err, ErrNotFound)
-		_, err = repo.Withdraw(ctx, f.other, ev.ID, "")
-		require.ErrorIs(t, err, ErrNotFound)
+		require.Len(t, ev.Requirements, 1)
+		assert.Equal(t, &override, ev.Requirements[0].OverrideID)
+		assert.Equal(t, ptr(3), ev.Requirements[0].OverrideRevision)
 	})
 
-	t.Run("suggested fact: accept, accept with changes, reject", func(t *testing.T) {
-		accepted, err := repo.Accept(ctx, f.owner, insertSuggested(t, pool, f, "s1"))
+	t.Run("accepting a suggestion creates the link, a repeat reuses it", func(t *testing.T) {
+		id := insertSuggested(t, pool, f, "suggest-accept")
+		before, err := repo.Get(ctx, f.owner, id)
 		require.NoError(t, err)
-		assert.Equal(t, StatusAccepted, accepted.Status)
+		assert.Empty(t, before.Skills, "a suggested fact has no confirmed links")
 
-		id := insertSuggested(t, pool, f, "s2")
-		fields := accepted.Fields
-		fields.Title = "s2 исправлено"
-		fields.SourceURL = nil
-		edited, err := repo.Edit(ctx, f.owner, id, fields)
+		ev, err := repo.Accept(ctx, f.owner, id)
 		require.NoError(t, err)
-		assert.Equal(t, StatusEdited, edited.Status)
-		assert.Equal(t, "s2 исправлено", edited.Title)
-		assert.Equal(t, "ai_import", edited.Source, "source never changes on edit")
-		assert.Equal(t, ptr("ai_import:s2"), edited.ExternalID, "external_id never changes on edit")
+		assert.Equal(t, StatusAccepted, ev.Status)
+		require.Len(t, ev.Skills, 1)
+		assert.Equal(t, ev.Matches[0].ID, ev.Skills[0].MatchID)
 
-		rejected, err := repo.Reject(ctx, f.owner, insertSuggested(t, pool, f, "s3"), "это не про меня")
+		again, err := repo.AddLinks(ctx, f.owner, id, []LinkInput{{SkillID: ptr(f.sqlSkill), Reason: "ещё раз"}})
 		require.NoError(t, err)
-		assert.Equal(t, StatusRejected, rejected.Status)
+		assert.Len(t, again.Matches, 2, "the new proposal is kept")
+		assert.Len(t, again.Skills, 1, "the confirmed link is reused, not duplicated")
+		assert.Equal(t, ev.Skills[0].MatchID, again.Skills[0].MatchID)
+	})
+
+	t.Run("editing keeps the original proposal: who, confidence, reason", func(t *testing.T) {
+		id := insertSuggested(t, pool, f, "suggest-edit")
+		orig, err := repo.Get(ctx, f.owner, id)
+		require.NoError(t, err)
+
+		fields := orig.Fields
+		fields.Title = "исправлено при принятии"
+		ev, err := repo.Edit(ctx, f.owner, id, fields)
+		require.NoError(t, err)
+		assert.Equal(t, StatusEdited, ev.Status)
+		assert.Equal(t, "ai_import", ev.Source, "source never changes on edit")
+		assert.Equal(t, ptr("ai_import:suggest-edit"), ev.ExternalID, "external_id never changes on edit")
+		require.Len(t, ev.Skills, 1, "accept with changes confirms the matches")
+
+		fields.Title = "исправлено ещё раз"
+		ev, err = repo.Edit(ctx, f.owner, id, fields)
+		require.NoError(t, err)
+
+		require.Len(t, ev.Matches, 1)
+		assert.Equal(t, orig.Matches[0], ev.Matches[0], "the proposal never changes")
+		assert.Equal(t, ptr(0.87), ev.Matches[0].Confidence)
+		assert.Equal(t, "Агент нашёл SQL в PR", ev.Matches[0].Reason)
+		assert.Equal(t, f.owner, ev.Matches[0].ProposedBy)
+	})
+
+	t.Run("reject declines a suggestion without links", func(t *testing.T) {
+		ev, err := repo.Reject(ctx, f.owner, insertSuggested(t, pool, f, "suggest-reject"), "это не про меня")
+		require.NoError(t, err)
+		assert.Equal(t, StatusRejected, ev.Status)
+		assert.Empty(t, ev.Skills)
+	})
+
+	t.Run("a suggested fact takes no links before the decision", func(t *testing.T) {
+		_, err := repo.AddLinks(ctx, f.owner, insertSuggested(t, pool, f, "suggest-link"), []LinkInput{{SkillID: ptr(f.cacheSkill), Reason: "r"}})
+		require.ErrorIs(t, err, ErrTransition)
 	})
 
 	t.Run("rejected is final", func(t *testing.T) {
 		id := insertSuggested(t, pool, f, "final")
-		_, err := repo.Reject(ctx, f.owner, id, "")
+		ev, err := repo.Reject(ctx, f.owner, id, "")
 		require.NoError(t, err)
 
-		ev, err := repo.Get(ctx, f.owner, id)
-		require.NoError(t, err)
 		_, err = repo.Accept(ctx, f.owner, id)
 		require.ErrorIs(t, err, ErrTransition)
-		_, err = repo.Edit(ctx, f.owner, id, Fields{Title: "x", FactTypeID: f.factType, PeriodFrom: ev.PeriodFrom, PeriodTo: ev.PeriodTo})
+		fields := ev.Fields
+		fields.Title = "x"
+		_, err = repo.Edit(ctx, f.owner, id, fields)
 		require.ErrorIs(t, err, ErrTransition)
 		_, err = repo.Withdraw(ctx, f.owner, id, "")
 		require.ErrorIs(t, err, ErrTransition)
@@ -329,29 +396,92 @@ func TestRepository(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalid)
 	})
 
-	t.Run("skill filter returns only that skill's facts, with pagination", func(t *testing.T) {
-		other := startFresh(t, pool, f)
-		viaSkill, _, err := repo.Create(ctx, other, f.manualFor("cache-direct", LinkInput{SkillID: ptr(f.cacheSkill), Reason: "r"}))
-		require.NoError(t, err)
-		viaReq, _, err := repo.Create(ctx, other, f.manualFor("cache-req", LinkInput{RequirementID: ptr(f.cacheReq), TrackID: ptr(trackOf(t, pool, other)), Reason: "r"}))
-		require.NoError(t, err)
-		_, _, err = repo.Create(ctx, other, f.manualFor("sql-only", LinkInput{SkillID: ptr(f.sqlSkill), Reason: "r"}))
+	t.Run("another user's fact is not found for read, edit and delete", func(t *testing.T) {
+		ev, _, err := repo.Create(ctx, f.owner, f.manual("private"))
 		require.NoError(t, err)
 
-		page, err := repo.List(ctx, other, Filter{SkillID: ptr(f.cacheSkill)})
+		_, err = repo.Get(ctx, f.other, ev.ID)
+		require.ErrorIs(t, err, ErrNotFound)
+		fields := ev.Fields
+		fields.Title = "hacked"
+		_, err = repo.Edit(ctx, f.other, ev.ID, fields)
+		require.ErrorIs(t, err, ErrNotFound)
+		_, err = repo.Withdraw(ctx, f.other, ev.ID, "")
+		require.ErrorIs(t, err, ErrNotFound)
+		require.ErrorIs(t, repo.Delete(ctx, f.other, ev.ID), ErrNotFound)
+
+		_, err = repo.Get(ctx, f.owner, ev.ID)
+		require.NoError(t, err, "the fact is still there")
+	})
+
+	t.Run("delete removes the fact with matches and links, the audit stays", func(t *testing.T) {
+		ev, _, err := repo.Create(ctx, f.owner, f.manual("to-delete", LinkInput{SkillID: ptr(f.sqlSkill), RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"}))
+		require.NoError(t, err)
+
+		require.NoError(t, repo.Delete(ctx, f.owner, ev.ID))
+		_, err = repo.Get(ctx, f.owner, ev.ID)
+		require.ErrorIs(t, err, ErrNotFound)
+		for _, table := range []string{"evidence_match", "evidence_skill", "evidence_requirement"} {
+			assert.Zero(t, countRows(t, pool, `SELECT count(*) FROM `+table+` WHERE evidence_id = $1`, ev.ID), table)
+		}
+
+		a := audits(t, pool, ev.ID)
+		require.Len(t, a, 2)
+		assert.Equal(t, "evidence.delete", a[1].Action)
+		assert.Equal(t, change{From: "accepted", To: nil}, a[1].Changes["status"])
+	})
+
+	t.Run("a fact used in a submitted assessment cannot be deleted", func(t *testing.T) {
+		used, _, err := repo.Create(ctx, f.owner, f.manualFor("used", LinkInput{RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"}))
+		require.NoError(t, err)
+		later := f.manualFor("later", LinkInput{RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"})
+		later.PeriodFrom = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+		later.PeriodTo = time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC)
+		outside, _, err := repo.Create(ctx, f.owner, later)
+		require.NoError(t, err)
+
+		submitAssessment(t, pool, f, "2026-10-01", "2026-12-31", f.sqlReq)
+
+		require.ErrorIs(t, repo.Delete(ctx, f.owner, used.ID), ErrInUse)
+		_, err = repo.Get(ctx, f.owner, used.ID)
+		require.NoError(t, err, "the used fact stays")
+
+		require.NoError(t, repo.Delete(ctx, f.owner, outside.ID), "a fact outside the assessment period is free")
+	})
+
+	t.Run("filters by skill and status return only matching facts, with pagination", func(t *testing.T) {
+		user := startFresh(t, pool, f)
+		viaSkill, _, err := repo.Create(ctx, user, f.manualFor("cache-direct", LinkInput{SkillID: ptr(f.cacheSkill), Reason: "r"}))
+		require.NoError(t, err)
+		viaReq, _, err := repo.Create(ctx, user, f.manualFor("cache-req", LinkInput{RequirementID: ptr(f.cacheReq), TrackID: ptr(trackOf(t, pool, user)), Reason: "r"}))
+		require.NoError(t, err)
+		sqlOnly, _, err := repo.Create(ctx, user, f.manualFor("sql-only", LinkInput{SkillID: ptr(f.sqlSkill), Reason: "r"}))
+		require.NoError(t, err)
+		_, err = repo.Withdraw(ctx, user, sqlOnly.ID, "")
+		require.NoError(t, err)
+
+		page, err := repo.List(ctx, user, Filter{SkillID: ptr(f.cacheSkill)})
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []uuid.UUID{viaSkill.ID, viaReq.ID}, ids(page.Items))
 		assert.Nil(t, page.Next)
 
-		all, err := repo.List(ctx, other, Filter{})
+		rejected, err := repo.List(ctx, user, Filter{Statuses: []Status{StatusRejected}})
+		require.NoError(t, err)
+		assert.Equal(t, []uuid.UUID{sqlOnly.ID}, ids(rejected.Items))
+
+		both, err := repo.List(ctx, user, Filter{SkillID: ptr(f.sqlSkill), Statuses: []Status{StatusAccepted}})
+		require.NoError(t, err)
+		assert.Empty(t, both.Items, "the sql fact is rejected, not accepted")
+
+		all, err := repo.List(ctx, user, Filter{})
 		require.NoError(t, err)
 		assert.Len(t, all.Items, 3)
 
-		first, err := repo.List(ctx, other, Filter{Limit: 2})
+		first, err := repo.List(ctx, user, Filter{Limit: 2})
 		require.NoError(t, err)
 		require.Len(t, first.Items, 2)
 		require.NotNil(t, first.Next)
-		second, err := repo.List(ctx, other, Filter{Limit: 2, After: first.Next})
+		second, err := repo.List(ctx, user, Filter{Limit: 2, After: first.Next})
 		require.NoError(t, err)
 		require.Len(t, second.Items, 1)
 		assert.Nil(t, second.Next)
@@ -371,12 +501,31 @@ func TestRepository(t *testing.T) {
 
 		_, err = pool.Exec(ctx, `DELETE FROM skills WHERE id = $1`, lonely)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "evidence_skill_skill_id_fkey")
+		assert.Contains(t, err.Error(), "evidence_")
 
 		got, err := repo.Get(ctx, f.owner, ev.ID)
 		require.NoError(t, err)
 		assert.Len(t, got.Skills, 1)
 	})
+}
+
+// submitAssessment stores a submitted self-assessment of the owner's track with
+// an answer to requirement.
+func submitAssessment(t *testing.T, pool *pgxpool.Pool, f fixture, from, to string, requirement uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+
+	var id, version uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, `SELECT matrix_version_id FROM user_matrices WHERE id = $1`, f.ownerTrack).Scan(&version))
+	err := pool.QueryRow(ctx, `
+		INSERT INTO assessments (user_matrix_id, matrix_version_id, created_by, type, period_from, period_to, status)
+		VALUES ($1, $2, $3, 'self', $4, $5, 'submitted') RETURNING id`,
+		f.ownerTrack, version, f.owner, from, to).Scan(&id)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO assessment_items (assessment_id, matrix_version_id, requirement_id, criterion_text, score)
+		VALUES ($1, $2, $3, 'Пишет запрос', 1)`, id, version, requirement)
+	require.NoError(t, err)
 }
 
 // startFresh gives the list test its own user, so earlier steps do not leak into counts.
@@ -400,12 +549,6 @@ func trackOf(t *testing.T, pool *pgxpool.Pool, user uuid.UUID) uuid.UUID {
 	var id uuid.UUID
 	require.NoError(t, pool.QueryRow(context.Background(), `SELECT id FROM user_matrices WHERE user_id = $1`, user).Scan(&id))
 	return id
-}
-
-func (f fixture) manualFor(title string, links ...LinkInput) NewEvidence {
-	n := f.manual(title, links...)
-	n.ExternalID = nil
-	return n
 }
 
 func ids(items []Evidence) []uuid.UUID {

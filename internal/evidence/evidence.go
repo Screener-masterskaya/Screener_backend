@@ -2,8 +2,12 @@
 //
 // Statuses and transitions follow docs/design/evidence-assessment-lifecycle.md, § 1:
 // a manual fact is accepted at once, an imported one waits as suggested for the
-// owner's decision, and rejected is terminal. Every status change is written to
+// owner's decision, and rejected is terminal. Every change of a fact is written to
 // audit_logs in the same transaction.
+//
+// A link starts as a match (a proposal with reason, proposer and, for an agent,
+// confidence). Confirming the match creates the link; the match itself is never
+// changed, so editing a fact keeps who proposed what (lifecycle, § 2).
 package evidence
 
 import (
@@ -23,6 +27,8 @@ var (
 	ErrInvalid = errors.New("evidence is invalid")
 	// ErrTransition means the action is not allowed from the current status.
 	ErrTransition = errors.New("status transition is not allowed")
+	// ErrInUse means the fact backs a submitted assessment and cannot be deleted.
+	ErrInUse = errors.New("evidence is used in a submitted assessment")
 )
 
 // Status is the state of a fact in its lifecycle.
@@ -84,7 +90,7 @@ var sources = map[string]bool{
 // Fields are the parts of a fact its owner may change.
 type Fields struct {
 	Title       string
-	Description string
+	Description *string
 	FactTypeID  uuid.UUID
 	PeriodFrom  time.Time
 	PeriodTo    time.Time
@@ -100,32 +106,53 @@ type NewEvidence struct {
 }
 
 // LinkInput links a fact to a skill, to a requirement of a track, or to both.
+// The owner's link becomes a match without confidence that is confirmed at once.
 type LinkInput struct {
 	SkillID       *uuid.UUID
 	RequirementID *uuid.UUID
 	TrackID       *uuid.UUID // user_matrix of the requirement; required with RequirementID
-	Reason        string
-	Confidence    *float64 // agents only; a manual link has none
+	// OverrideID and OverrideRevision name the edited criterion of a Personal Override;
+	// both empty means the original criterion.
+	OverrideID       *uuid.UUID
+	OverrideRevision *int
+	Reason           string
+	Confidence       *float64 // agents only; a manual link has none
 }
 
-// SkillLink is a stored link to a dictionary skill.
+// Match is a stored proposal to link a fact. It never changes.
+type Match struct {
+	ID               uuid.UUID
+	SkillID          *uuid.UUID
+	RequirementID    *uuid.UUID
+	TrackID          *uuid.UUID
+	VersionID        *uuid.UUID
+	Criterion        *string
+	OverrideID       *uuid.UUID
+	OverrideRevision *int
+	Confidence       *float64
+	Reason           string
+	ProposedBy       uuid.UUID
+	CreatedAt        time.Time
+}
+
+// SkillLink is a confirmed link to a dictionary skill.
 type SkillLink struct {
-	SkillID    uuid.UUID
-	Reason     string
-	Confidence *float64
-	CreatedBy  uuid.UUID
+	SkillID   uuid.UUID
+	MatchID   uuid.UUID // the proposal this link confirmed
+	CreatedBy uuid.UUID
 }
 
-// RequirementLink is a stored link to a requirement of a fixed matrix version.
+// RequirementLink is a confirmed link to a requirement of a fixed matrix version.
 type RequirementLink struct {
-	RequirementID uuid.UUID
-	TrackID       uuid.UUID
-	VersionID     uuid.UUID
-	SkillID       uuid.UUID
-	Criterion     string // the requirement text when the link was made
-	Reason        string
-	Confidence    *float64
-	CreatedBy     uuid.UUID
+	RequirementID    uuid.UUID
+	TrackID          uuid.UUID
+	VersionID        uuid.UUID
+	SkillID          uuid.UUID
+	Criterion        string // the requirement text when the match was made
+	OverrideID       *uuid.UUID
+	OverrideRevision *int
+	MatchID          uuid.UUID
+	CreatedBy        uuid.UUID
 }
 
 // Evidence is a stored fact with its links.
@@ -139,6 +166,7 @@ type Evidence struct {
 	Status       Status
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	Matches      []Match
 	Skills       []SkillLink
 	Requirements []RequirementLink
 }
@@ -195,6 +223,12 @@ func (l LinkInput) validateManual() []string {
 	}
 	if strings.TrimSpace(l.Reason) == "" {
 		problems = append(problems, "reason is required")
+	}
+	if (l.OverrideID == nil) != (l.OverrideRevision == nil) {
+		problems = append(problems, "override_id and override_revision go together")
+	}
+	if l.OverrideID != nil && l.RequirementID == nil {
+		problems = append(problems, "an override is only allowed with requirement_id")
 	}
 	if l.Confidence != nil {
 		problems = append(problems, "confidence is set only by an agent")
