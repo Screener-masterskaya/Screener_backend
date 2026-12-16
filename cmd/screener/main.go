@@ -9,7 +9,9 @@ import (
 	"syscall"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/app"
+	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
+	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/repository"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/service"
 	"github.com/Screener-masterskaya/Screener_backend/internal/logger"
@@ -58,7 +60,7 @@ func run() int {
 
 	dictionaryService := service.New(repository.New(pool))
 	matrixReader := matrixpostgres.New(pool)
-	app, err := app.NewApp(cfg, log, pool, httpMetrics, dictionaryService, matrixReader)
+	app, err := app.NewApp(cfg, log, pool, httpMetrics, dictionaryService, matrixReader, demosession.NewPostgresStore(pool), assessment.NewRepository(pool))
 	if err != nil {
 		log.Error("failed to initialize application", slog.Any("error", err))
 		return 1

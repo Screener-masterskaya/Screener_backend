@@ -41,7 +41,7 @@ func newRouter(
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
 	writeSchemas api.DictionaryWriteSchemas,
-) http.Handler {
+) chi.Router {
 	router := chi.NewRouter()
 
 	// Order matters: the access log needs the request ID, and both the access log
