@@ -27,8 +27,6 @@ var (
 	ErrInvalid = errors.New("evidence is invalid")
 	// ErrTransition means the action is not allowed from the current status.
 	ErrTransition = errors.New("status transition is not allowed")
-	// ErrInUse means the fact backs a submitted assessment and cannot be deleted.
-	ErrInUse = errors.New("evidence is used in a submitted assessment")
 )
 
 // Status is the state of a fact in its lifecycle.
@@ -40,6 +38,14 @@ const (
 	StatusEdited    Status = "edited"
 	StatusRejected  Status = "rejected"
 )
+
+// Deletable tells whether the fact may be deleted: only a suggestion nobody has
+// accepted yet, such as junk from an agent. Accepted, edited and rejected facts are
+// never deleted, only withdrawn to rejected, so history and audit stay. A fact used
+// in an assessment is never suggested, so it is protected by this rule.
+func (s Status) Deletable() bool {
+	return s == StatusSuggested
+}
 
 // UsableForAssessment tells whether the fact may justify a new assessment:
 // suggested and rejected facts may not (lifecycle, § 1).

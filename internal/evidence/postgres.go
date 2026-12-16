@@ -247,34 +247,16 @@ func (r *Repository) AddLinks(ctx context.Context, userID, id uuid.UUID, links [
 	return ev, err
 }
 
-// Delete removes a fact with its matches and links. A fact that backs a submitted
-// assessment stays: it has a confirmed link to a requirement answered in a
-// submitted assessment of the same track whose period overlaps the fact's period.
-// The audit record survives the fact.
+// Delete removes a suggested fact with its matches. Other statuses are never
+// deleted, only withdrawn: history and audit stay. The audit record survives the fact.
 func (r *Repository) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		cur, err := load(ctx, tx, userID, id, true)
 		if err != nil {
 			return err
 		}
-
-		var used bool
-		err = tx.QueryRow(ctx, `
-			SELECT EXISTS (
-				SELECT 1
-				FROM evidence_requirement er
-				JOIN evidence e ON e.id = er.evidence_id
-				JOIN assessments a ON a.user_matrix_id = er.user_matrix_id
-				                  AND a.matrix_version_id = er.matrix_version_id
-				                  AND a.status = 'submitted'
-				                  AND a.period_from <= e.period_to AND a.period_to >= e.period_from
-				JOIN assessment_items ai ON ai.assessment_id = a.id AND ai.requirement_id = er.requirement_id
-				WHERE er.evidence_id = $1)`, id).Scan(&used)
-		if err != nil {
-			return err
-		}
-		if used {
-			return ErrInUse
+		if !cur.Status.Deletable() {
+			return fmt.Errorf("%w: only a suggested fact can be deleted, withdraw a %s one instead", ErrTransition, cur.Status)
 		}
 
 		if _, err := tx.Exec(ctx, `DELETE FROM evidence WHERE id = $1 AND user_id = $2`, id, userID); err != nil {

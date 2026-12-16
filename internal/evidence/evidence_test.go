@@ -34,6 +34,13 @@ func TestNext(t *testing.T) {
 	}
 }
 
+func TestDeletable(t *testing.T) {
+	assert.True(t, StatusSuggested.Deletable(), "an untouched suggestion may be removed")
+	assert.False(t, StatusAccepted.Deletable())
+	assert.False(t, StatusEdited.Deletable())
+	assert.False(t, StatusRejected.Deletable(), "a rejected fact keeps its history")
+}
+
 func TestUsableForAssessment(t *testing.T) {
 	assert.False(t, StatusSuggested.UsableForAssessment(), "a suggested fact must not justify an assessment")
 	assert.True(t, StatusAccepted.UsableForAssessment())

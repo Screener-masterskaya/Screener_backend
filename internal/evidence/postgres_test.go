@@ -414,39 +414,43 @@ func TestRepository(t *testing.T) {
 		require.NoError(t, err, "the fact is still there")
 	})
 
-	t.Run("delete removes the fact with matches and links, the audit stays", func(t *testing.T) {
-		ev, _, err := repo.Create(ctx, f.owner, f.manual("to-delete", LinkInput{SkillID: ptr(f.sqlSkill), RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"}))
-		require.NoError(t, err)
+	t.Run("a suggested fact is deleted with its matches, the audit stays", func(t *testing.T) {
+		id := insertSuggested(t, pool, f, "junk")
 
-		require.NoError(t, repo.Delete(ctx, f.owner, ev.ID))
-		_, err = repo.Get(ctx, f.owner, ev.ID)
+		require.NoError(t, repo.Delete(ctx, f.owner, id))
+		_, err := repo.Get(ctx, f.owner, id)
 		require.ErrorIs(t, err, ErrNotFound)
-		for _, table := range []string{"evidence_match", "evidence_skill", "evidence_requirement"} {
-			assert.Zero(t, countRows(t, pool, `SELECT count(*) FROM `+table+` WHERE evidence_id = $1`, ev.ID), table)
-		}
+		assert.Zero(t, countRows(t, pool, `SELECT count(*) FROM evidence_match WHERE evidence_id = $1`, id))
 
-		a := audits(t, pool, ev.ID)
-		require.Len(t, a, 2)
-		assert.Equal(t, "evidence.delete", a[1].Action)
-		assert.Equal(t, change{From: "accepted", To: nil}, a[1].Changes["status"])
+		a := audits(t, pool, id)
+		require.Len(t, a, 1)
+		assert.Equal(t, "evidence.delete", a[0].Action)
+		assert.Equal(t, &f.owner, a[0].Actor)
+		assert.Equal(t, change{From: "suggested", To: nil}, a[0].Changes["status"])
 	})
 
-	t.Run("a fact used in a submitted assessment cannot be deleted", func(t *testing.T) {
-		used, _, err := repo.Create(ctx, f.owner, f.manualFor("used", LinkInput{RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"}))
-		require.NoError(t, err)
-		later := f.manualFor("later", LinkInput{RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"})
-		later.PeriodFrom = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-		later.PeriodTo = time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC)
-		outside, _, err := repo.Create(ctx, f.owner, later)
+	t.Run("accepted, edited and rejected facts are never deleted", func(t *testing.T) {
+		accepted, _, err := repo.Create(ctx, f.owner, f.manualFor("keep-accepted", LinkInput{RequirementID: ptr(f.sqlReq), TrackID: ptr(f.ownerTrack), Reason: "r"}))
 		require.NoError(t, err)
 
-		submitAssessment(t, pool, f, "2026-10-01", "2026-12-31", f.sqlReq)
+		fields := accepted.Fields
+		fields.Title = "keep-edited"
+		edited, _, err := repo.Create(ctx, f.owner, f.manualFor("keep-edited-src"))
+		require.NoError(t, err)
+		edited, err = repo.Edit(ctx, f.owner, edited.ID, fields)
+		require.NoError(t, err)
 
-		require.ErrorIs(t, repo.Delete(ctx, f.owner, used.ID), ErrInUse)
-		_, err = repo.Get(ctx, f.owner, used.ID)
-		require.NoError(t, err, "the used fact stays")
+		rejected, err := repo.Reject(ctx, f.owner, insertSuggested(t, pool, f, "keep-rejected"), "")
+		require.NoError(t, err)
 
-		require.NoError(t, repo.Delete(ctx, f.owner, outside.ID), "a fact outside the assessment period is free")
+		for _, ev := range []Evidence{accepted, edited, rejected} {
+			t.Run(string(ev.Status), func(t *testing.T) {
+				require.ErrorIs(t, repo.Delete(ctx, f.owner, ev.ID), ErrTransition)
+				got, err := repo.Get(ctx, f.owner, ev.ID)
+				require.NoError(t, err, "the fact stays")
+				assert.Equal(t, ev.Status, got.Status)
+			})
+		}
 	})
 
 	t.Run("filters by skill and status return only matching facts, with pagination", func(t *testing.T) {
@@ -507,25 +511,6 @@ func TestRepository(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got.Skills, 1)
 	})
-}
-
-// submitAssessment stores a submitted self-assessment of the owner's track with
-// an answer to requirement.
-func submitAssessment(t *testing.T, pool *pgxpool.Pool, f fixture, from, to string, requirement uuid.UUID) {
-	t.Helper()
-	ctx := context.Background()
-
-	var id, version uuid.UUID
-	require.NoError(t, pool.QueryRow(ctx, `SELECT matrix_version_id FROM user_matrices WHERE id = $1`, f.ownerTrack).Scan(&version))
-	err := pool.QueryRow(ctx, `
-		INSERT INTO assessments (user_matrix_id, matrix_version_id, created_by, type, period_from, period_to, status)
-		VALUES ($1, $2, $3, 'self', $4, $5, 'submitted') RETURNING id`,
-		f.ownerTrack, version, f.owner, from, to).Scan(&id)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO assessment_items (assessment_id, matrix_version_id, requirement_id, criterion_text, score)
-		VALUES ($1, $2, $3, 'Пишет запрос', 1)`, id, version, requirement)
-	require.NoError(t, err)
 }
 
 // startFresh gives the list test its own user, so earlier steps do not leak into counts.
