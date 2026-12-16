@@ -13,6 +13,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
+	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
@@ -177,7 +178,7 @@ func (h *Handler) saveReportItem(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, assessment.ErrNotFound):
 		h.reportSaveError(w, r, "Отчёт недоступен. Откройте его заново.")
 	case err != nil:
-		h.log.ErrorContext(r.Context(), "save report item")
+		h.log.ErrorContext(r.Context(), "save report item", "request_id", httpmw.RequestIDFromContext(r.Context()))
 		h.reportSaveError(w, r, "Не удалось сохранить. Повторите попытку.")
 	case r.Header.Get("HX-Request") == "true":
 		h.renderFragment(w, r, "report", "report-saved", report)
