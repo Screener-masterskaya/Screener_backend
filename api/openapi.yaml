@@ -963,7 +963,7 @@ components:
         level_id: {"type":"string","format":"uuid"}
     DemoReport:
       type: object
-      required: [id, user_matrix, type, status, period_from, period_to, levels, maxLevel, items, answered, total]
+      required: [id, user_matrix, type, status, period_from, period_to, levels, max_level, items, answered, total]
       properties:
         id: {"type":"string","format":"uuid"}
         user_matrix: {"$ref":"#/components/schemas/DemoTrack"}
@@ -972,7 +972,7 @@ components:
         period_from: {"type":"string","format":"date"}
         period_to: {"type":"string","format":"date"}
         levels: {"type":"array","items":{"$ref":"#/components/schemas/DemoReportLevel"}}
-        maxLevel: {"type":"integer"}
+        max_level: {"type":"integer"}
         items: {"type":"array","items":{"$ref":"#/components/schemas/DemoReportItem"}}
         answered: {"type":"integer"}
         total: {"type":"integer"}

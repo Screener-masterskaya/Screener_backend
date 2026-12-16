@@ -379,7 +379,7 @@ type DemoReport struct {
 	Id         openapi_types.UUID `json:"id"`
 	Items      []DemoReportItem   `json:"items"`
 	Levels     []DemoReportLevel  `json:"levels"`
-	MaxLevel   int                `json:"maxLevel"`
+	MaxLevel   int                `json:"max_level"`
 	PeriodFrom openapi_types.Date `json:"period_from"`
 	PeriodTo   openapi_types.Date `json:"period_to"`
 	Status     string             `json:"status"`
