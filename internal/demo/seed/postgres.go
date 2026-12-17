@@ -43,12 +43,13 @@ func (w postgresWriter) UpsertUser(ctx context.Context, u User) error {
 		managerID = &id
 	}
 	_, err := w.tx.Exec(ctx, `
-		INSERT INTO users (id, display_name, role, manager_id)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO users (id, display_name, role, manager_id, is_demo)
+		VALUES ($1, $2, $3, $4, true)
 		ON CONFLICT (id) DO UPDATE
 		SET display_name = EXCLUDED.display_name,
 		    role = EXCLUDED.role,
-		    manager_id = EXCLUDED.manager_id`,
+		    manager_id = EXCLUDED.manager_id,
+		    is_demo = EXCLUDED.is_demo`,
 		UserID(u.Key), u.DisplayName, u.Role, managerID)
 	return err
 }
@@ -81,23 +82,38 @@ func (w postgresWriter) PublishedVersion(ctx context.Context, matrixKey string) 
 }
 
 // EnsureTrack создаёт трек; существующий трек с тем же ID не изменяется.
-func (w postgresWriter) EnsureTrack(ctx context.Context, trackID, userID, versionID, currentLevelID, targetLevelID uuid.UUID) error {
-	_, err := w.tx.Exec(ctx, `
+// Возвращает matrix_version_id трека: у существующего трека она может быть
+// старше текущей опубликованной версии шаблона.
+func (w postgresWriter) EnsureTrack(ctx context.Context, trackID, userID, versionID, currentLevelID, targetLevelID uuid.UUID) (uuid.UUID, error) {
+	var trackVersionID uuid.UUID
+	err := w.tx.QueryRow(ctx, `
 		INSERT INTO user_matrices (id, user_id, matrix_version_id, current_level_id, target_level_id)
 		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO NOTHING`,
-		trackID, userID, versionID, currentLevelID, targetLevelID)
-	return err
+		ON CONFLICT (id) DO NOTHING
+		RETURNING matrix_version_id`,
+		trackID, userID, versionID, currentLevelID, targetLevelID).Scan(&trackVersionID)
+	if err == nil {
+		return trackVersionID, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, err
+	}
+	// Трек уже существовал: читаем версию, за которой он закреплён.
+	err = w.tx.QueryRow(ctx, `SELECT matrix_version_id FROM user_matrices WHERE id = $1`, trackID).Scan(&trackVersionID)
+	return trackVersionID, err
 }
 
 // CreateAssessment вставляет draft self-assessment и сообщает, была ли вставка.
+// ON CONFLICT без цели покрывает и наш детерминированный id, и частичный
+// уникальный индекс assessments_one_draft_per_period: если черновик за этот
+// период уже создан через API, seed просто пропускает вставку, а не падает.
 // Существующий assessment (любого статуса) не трогаем.
 func (w postgresWriter) CreateAssessment(ctx context.Context, id, trackID, versionID, createdBy uuid.UUID, from, to time.Time) (bool, error) {
 	var inserted uuid.UUID
 	err := w.tx.QueryRow(ctx, `
 		INSERT INTO assessments (id, user_matrix_id, matrix_version_id, created_by, type, period_from, period_to, status)
 		VALUES ($1, $2, $3, $4, 'self', $5, $6, 'draft')
-		ON CONFLICT (id) DO NOTHING
+		ON CONFLICT DO NOTHING
 		RETURNING id`, id, trackID, versionID, createdBy, from, to).Scan(&inserted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

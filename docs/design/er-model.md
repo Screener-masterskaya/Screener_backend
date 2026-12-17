@@ -180,7 +180,7 @@ UNIQUE NULLS NOT DISTINCT (
 
 | Сущность | Поля и ограничения |
 | --- | --- |
-| `User` | `display_name`, `created_at`. На пользователя ссылаются трек, членство и персональные записи. |
+| `User` | `display_name`, `created_at`, `role` (`employee/manager`), `manager_id` (self-FK, необязательный), `is_demo`. На пользователя ссылаются трек, членство и персональные записи. Роль и руководитель пользователя описывают внеорганизационную иерархию для демо и личных треков и не заменяют роль в `OrganizationMember`. `is_demo` помечает сид-пользователей демо-данных для переключения демо-пользователя. |
 | `Organization` | `name`, `created_at`. Имя может меняться при сохранении идентификатора. |
 | `OrganizationMember` | PK `organization_id + user_id`, `role` из `owner/admin/manager/member`. |
 | `SkillCategory` | `key`, `name`. Предлагается уникальный стабильный ключ для системного словаря. |

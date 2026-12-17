@@ -100,6 +100,10 @@ func TestDemoSeedAcceptance(t *testing.T) {
 
 	managerID := UserID("demo-manager")
 	devID := UserID("demo-dev")
+	period := DemoPeriod(time.Now())
+
+	// Все сид-пользователи помечены is_demo — по этому признаку их найдёт #50.
+	assert.Equal(t, len(users), scalar(t, pool, `SELECT count(*) FROM users WHERE is_demo`))
 
 	// Команда руководителя: demo-dev и ещё четверо, у всех manager_id заполнен.
 	assert.Equal(t, 5, scalar(t, pool, `SELECT count(*) FROM users WHERE manager_id = $1`, managerID))
@@ -116,7 +120,7 @@ func TestDemoSeedAcceptance(t *testing.T) {
 		WHERE um.id = $1 AND um.user_id = $2`, trackID, devID))
 
 	// Заполненный self-assessment за демо-период: 60–70% требований с оценками.
-	assessmentID := AssessmentID("demo-dev", "backend", DemoPeriod().From, DemoPeriod().To)
+	assessmentID := AssessmentID("demo-dev", "backend", period.From, period.To)
 	total := scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1`, assessmentID)
 	answered := scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1 AND score IS NOT NULL`, assessmentID)
 	require.Greater(t, total, 0)
@@ -152,4 +156,94 @@ func TestDemoSeedAcceptance(t *testing.T) {
 	assert.Equal(t, 1, scalar(t, pool, `SELECT count(*) FROM assessments WHERE id = $1`, assessmentID))
 	assert.Equal(t, total, scalar(t, pool, `SELECT count(*) FROM assessment_items WHERE assessment_id = $1`, assessmentID))
 	assert.Equal(t, before, itemsSnapshot(t, pool, assessmentID))
+}
+
+// TestDemoSeedWithExistingAPIDraft: черновик за тот же период уже создан через
+// API (случайный ID). Частичный уникальный индекс assessments_one_draft_per_period
+// не должен ронять seed: вставка пропускается, второй черновик не создаётся.
+func TestDemoSeedWithExistingAPIDraft(t *testing.T) {
+	pool := startDatabase(t)
+	applyAll(t, pool)
+
+	period := DemoPeriod(time.Now())
+	trackID := TrackID("demo-dev", "backend")
+	var trackVersionID uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(),
+		`SELECT matrix_version_id FROM user_matrices WHERE id = $1`, trackID).Scan(&trackVersionID))
+
+	// Удаляем сидированный assessment и создаём "пользовательский" черновик
+	// за тот же период, как это сделал бы API (случайный uuidv7).
+	_, err := pool.Exec(t.Context(), `DELETE FROM assessments WHERE id = $1`,
+		AssessmentID("demo-dev", "backend", period.From, period.To))
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `
+		INSERT INTO assessments (user_matrix_id, matrix_version_id, created_by, type, period_from, period_to, status)
+		VALUES ($1, $2, $3, 'self', $4, $5, 'draft')`,
+		trackID, trackVersionID, UserID("demo-dev"), period.From, period.To)
+	require.NoError(t, err)
+
+	// Повторный seed не падает на уникальном индексе и не создаёт дубль.
+	require.NoError(t, Apply(t.Context(), PostgresStore{Pool: pool}))
+	assert.Equal(t, 1, scalar(t, pool, `SELECT count(*) FROM assessments`))
+}
+
+// TestDemoSeedAfterNewTemplateVersion: после публикации v2 шаблона трек demo-dev
+// остаётся закреплён за v1. Новый assessment должен создаваться для версии трека,
+// иначе вставка упадёт на составном FK (matrix_version_id, user_matrix_id).
+func TestDemoSeedAfterNewTemplateVersion(t *testing.T) {
+	pool := startDatabase(t)
+	applyAll(t, pool)
+
+	trackID := TrackID("demo-dev", "backend")
+	var trackVersionID uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(),
+		`SELECT matrix_version_id FROM user_matrices WHERE id = $1`, trackID).Scan(&trackVersionID))
+
+	// Публикуем v2 Backend-матрицы через тот же writer, что и matrix seed.
+	matrices, err := matrixseed.Load()
+	require.NoError(t, err)
+	store := matrixseed.PostgresStore{Pool: pool}
+	for _, m := range matrices {
+		if m.Key != "backend" {
+			continue
+		}
+		m.Version = 2
+		require.NoError(t, store.WithinTransaction(t.Context(), func(w matrixseed.Writer) error {
+			keys := make([]string, len(m.Skills))
+			for i, s := range m.Skills {
+				keys[i] = s.SkillKey
+			}
+			refs, err := w.SystemSkills(t.Context(), keys)
+			if err != nil {
+				return err
+			}
+			ids := make(map[string]uuid.UUID, len(refs))
+			for key, ref := range refs {
+				ids[key] = ref.ID
+			}
+			return w.InsertVersion(t.Context(), m, ids)
+		}))
+	}
+	// Контроль: опубликованная версия сменилась на v2, версия трека осталась v1.
+	assert.Equal(t, 1, scalar(t, pool, `
+		SELECT count(*) FROM matrix_versions
+		WHERE matrix_id = $1 AND status = 'published' AND version_no = 2`, matrixseed.MatrixID("backend")))
+	assert.Equal(t, 1, scalar(t, pool, `
+		SELECT count(*) FROM user_matrices WHERE id = $1 AND matrix_version_id = $2`,
+		trackID, trackVersionID))
+
+	// Удаляем assessment: следующий seed должен создать его заново для версии трека.
+	period := DemoPeriod(time.Now())
+	_, err = pool.Exec(t.Context(), `DELETE FROM assessments WHERE id = $1`,
+		AssessmentID("demo-dev", "backend", period.From, period.To))
+	require.NoError(t, err)
+
+	require.NoError(t, Apply(t.Context(), PostgresStore{Pool: pool}))
+
+	assessmentID := AssessmentID("demo-dev", "backend", period.From, period.To)
+	assert.Equal(t, 1, scalar(t, pool, `
+		SELECT count(*) FROM assessments WHERE id = $1 AND matrix_version_id = $2`,
+		assessmentID, trackVersionID))
+	assert.Greater(t, scalar(t, pool,
+		`SELECT count(*) FROM assessment_items WHERE assessment_id = $1`, assessmentID), 0)
 }

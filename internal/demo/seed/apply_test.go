@@ -11,6 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testNow — фиксированный момент в Q4 2026 для детерминированных тестов.
+var testNow = time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC)
+
 // testRequirements строит набор требований как у Backend-матрицы:
 // 15 навыков × 4 уровня, по одному требованию на уровень.
 func testRequirements() []Requirement {
@@ -136,9 +139,9 @@ func (f *fakeWriter) PublishedVersion(_ context.Context, matrixKey string) (Vers
 	return version, nil
 }
 
-func (f *fakeWriter) EnsureTrack(_ context.Context, trackID, _, _, _, _ uuid.UUID) error {
+func (f *fakeWriter) EnsureTrack(_ context.Context, trackID, _, versionID, _, _ uuid.UUID) (uuid.UUID, error) {
 	f.tracks[trackID]++
-	return nil
+	return versionID, nil
 }
 
 func (f *fakeWriter) CreateAssessment(_ context.Context, id, _, _, _ uuid.UUID, _, _ time.Time) (bool, error) {
@@ -175,7 +178,7 @@ func TestApplySeedsDemoData(t *testing.T) {
 	assert.Len(t, writer.tracks, len(tracks))
 	assert.Len(t, writer.assessments, 1)
 
-	assessmentID := AssessmentID("demo-dev", "backend", DemoPeriod().From, DemoPeriod().To)
+	assessmentID := AssessmentID("demo-dev", "backend", DemoPeriod(testNow).From, DemoPeriod(testNow).To)
 	items, ok := writer.inserted[assessmentID]
 	require.True(t, ok)
 	assert.Len(t, items, len(writer.reqs))
@@ -219,9 +222,25 @@ func TestStableIDs(t *testing.T) {
 		TrackID("demo-dev", "backend"),
 		TrackID("demo-dev", "backend"))
 	assert.Equal(t,
-		AssessmentID("demo-dev", "backend", DemoPeriod().From, DemoPeriod().To),
-		AssessmentID("demo-dev", "backend", DemoPeriod().From, DemoPeriod().To))
+		AssessmentID("demo-dev", "backend", DemoPeriod(testNow).From, DemoPeriod(testNow).To),
+		AssessmentID("demo-dev", "backend", DemoPeriod(testNow).From, DemoPeriod(testNow).To))
 	assert.NotEqual(t,
-		AssessmentID("demo-dev", "backend", DemoPeriod().From, DemoPeriod().To),
-		AssessmentID("demo-dev", "backend", DemoPeriod().From.AddDate(0, 3, 0), DemoPeriod().To.AddDate(0, 3, 0)))
+		AssessmentID("demo-dev", "backend", DemoPeriod(testNow).From, DemoPeriod(testNow).To),
+		AssessmentID("demo-dev", "backend", DemoPeriod(testNow).From.AddDate(0, 3, 0), DemoPeriod(testNow).To.AddDate(0, 3, 0)))
+}
+
+func TestDemoPeriodFollowsCurrentQuarter(t *testing.T) {
+	// Отчёт существует за текущий квартал: с 1 января demo-dev не увидит пустой
+	// экран — seed за новый квартал создаст новый отчёт.
+	q4 := DemoPeriod(testNow)
+	assert.Equal(t, "2026-10-01", q4.From.Format(time.DateOnly))
+	assert.Equal(t, "2026-12-31", q4.To.Format(time.DateOnly))
+
+	q1 := DemoPeriod(time.Date(2027, time.January, 5, 9, 0, 0, 0, time.UTC))
+	assert.Equal(t, "2027-01-01", q1.From.Format(time.DateOnly))
+	assert.Equal(t, "2027-03-31", q1.To.Format(time.DateOnly))
+
+	// Границы кварталов: первый и последний день относятся к своему кварталу.
+	assert.Equal(t, q1, DemoPeriod(q1.From))
+	assert.Equal(t, q1, DemoPeriod(q1.To.Add(23*time.Hour)))
 }

@@ -38,19 +38,16 @@ type Period struct {
 	To   time.Time
 }
 
-// demoPeriod — фиксированный квартал демо-отчёта. Неэкспортируемая переменная:
-// снаружи период доступен только по значению через DemoPeriod, поэтому
-// идемпотентность нельзя случайно сломать перезаписью.
-var demoPeriod = Period{
-	From: time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC),
-	To:   time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC),
-}
-
-// DemoPeriod возвращает фиксированный квартал демо-отчёта. Фиксация нужна для
-// идемпотентности: повторный seed в любой день находит тот же assessment
-// по детерминированному ID и не создаёт новый.
-func DemoPeriod() Period {
-	return demoPeriod
+// DemoPeriod возвращает квартал, которому принадлежит now: с первого по
+// последний день, включительно. Отчёт demo-dev всегда существует за текущий
+// квартал — экран отчёта по умолчанию показывает именно его. Повторный seed
+// в том же квартале находит assessment по детерминированному ID и не создаёт
+// новый; в новом квартале создаётся отчёт нового периода, а не дубль.
+func DemoPeriod(now time.Time) Period {
+	year, month, _ := now.UTC().Date()
+	firstMonth := time.Month((int(month)-1)/3*3 + 1)
+	from := time.Date(year, firstMonth, 1, 0, 0, 0, 0, time.UTC)
+	return Period{From: from, To: from.AddDate(0, 3, -1)}
 }
 
 // users — руководитель и пять сотрудников под ним (demo-dev и ещё четверо).

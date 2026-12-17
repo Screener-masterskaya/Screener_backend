@@ -54,7 +54,11 @@ type Writer interface {
 	// или ErrNoPublishedVersion.
 	PublishedVersion(ctx context.Context, matrixKey string) (Version, error)
 	// EnsureTrack создаёт трек с заданным ID; существующий не изменяется.
-	EnsureTrack(ctx context.Context, trackID, userID, versionID, currentLevelID, targetLevelID uuid.UUID) error
+	// Возвращает matrix_version_id, за которой трек закреплён фактически:
+	// у существующего трека это может быть прошлая версия шаблона, а не текущая
+	// опубликованная. Assessment и оценки создаются именно для неё, иначе
+	// составной FK (matrix_version_id, user_matrix_id) не сойдётся.
+	EnsureTrack(ctx context.Context, trackID, userID, versionID, currentLevelID, targetLevelID uuid.UUID) (uuid.UUID, error)
 	// CreateAssessment создаёт draft self-assessment с заданным ID и
 	// возвращает true. Если assessment уже существует, возвращает false
 	// и ничего не меняет: повторный seed не дублирует отчёты и не затирает оценки.
@@ -70,6 +74,7 @@ type Writer interface {
 // demo-dev в одной транзакции. Повторный запуск не меняет ID, не создаёт дублей
 // и не перезаписывает оценки.
 func Apply(ctx context.Context, store Store) error {
+	period := DemoPeriod(time.Now())
 	return store.WithinTransaction(ctx, func(w Writer) error {
 		for _, u := range users {
 			if err := w.UpsertUser(ctx, u); err != nil {
@@ -78,7 +83,7 @@ func Apply(ctx context.Context, store Store) error {
 		}
 
 		for _, track := range tracks {
-			if err := applyTrack(ctx, w, track); err != nil {
+			if err := applyTrack(ctx, w, track, period); err != nil {
 				return fmt.Errorf("track %q/%q: %w", track.UserKey, track.MatrixKey, err)
 			}
 		}
@@ -86,7 +91,7 @@ func Apply(ctx context.Context, store Store) error {
 	})
 }
 
-func applyTrack(ctx context.Context, w Writer, track Track) error {
+func applyTrack(ctx context.Context, w Writer, track Track, period Period) error {
 	version, err := w.PublishedVersion(ctx, track.MatrixKey)
 	if err != nil {
 		return err
@@ -103,26 +108,28 @@ func applyTrack(ctx context.Context, w Writer, track Track) error {
 
 	userID := UserID(track.UserKey)
 	trackID := TrackID(track.UserKey, track.MatrixKey)
-	if err := w.EnsureTrack(ctx, trackID, userID, version.ID, current, target); err != nil {
+	trackVersionID, err := w.EnsureTrack(ctx, trackID, userID, version.ID, current, target)
+	if err != nil {
 		return err
 	}
 	if !track.WithAssessment {
 		return nil
 	}
 
-	assessmentID := AssessmentID(track.UserKey, track.MatrixKey, demoPeriod.From, demoPeriod.To)
-	created, err := w.CreateAssessment(ctx, assessmentID, trackID, version.ID, userID, demoPeriod.From, demoPeriod.To)
+	assessmentID := AssessmentID(track.UserKey, track.MatrixKey, period.From, period.To)
+	created, err := w.CreateAssessment(ctx, assessmentID, trackID, trackVersionID, userID, period.From, period.To)
 	if err != nil || !created {
-		// Assessment уже был: оценки и ID остаются как есть.
+		// Assessment за этот период уже был (сидированный или созданный через API):
+		// оценки и ID остаются как есть.
 		return err
 	}
 
-	requirements, err := w.Requirements(ctx, version.ID)
+	requirements, err := w.Requirements(ctx, trackVersionID)
 	if err != nil {
 		return err
 	}
 	if len(requirements) == 0 {
-		return fmt.Errorf("version %s has no requirements", version.ID)
+		return fmt.Errorf("version %s has no requirements", trackVersionID)
 	}
 	return w.InsertItems(ctx, assessmentID, version.ID,
 		planItems(requirements, levelPosition(version.Levels, track.CurrentLevelKey), levelPosition(version.Levels, track.TargetLevelKey)))
