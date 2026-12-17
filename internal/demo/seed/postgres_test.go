@@ -173,7 +173,11 @@ func TestDemoSeedWithExistingAPIDraft(t *testing.T) {
 
 	// Удаляем сидированный assessment и создаём "пользовательский" черновик
 	// за тот же период, как это сделал бы API (случайный uuidv7).
-	_, err := pool.Exec(t.Context(), `DELETE FROM assessments WHERE id = $1`,
+	// Сначала items: assessment_items ссылаются на assessments без CASCADE.
+	_, err := pool.Exec(t.Context(), `DELETE FROM assessment_items WHERE assessment_id = $1`,
+		AssessmentID("demo-dev", "backend", period.From, period.To))
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `DELETE FROM assessments WHERE id = $1`,
 		AssessmentID("demo-dev", "backend", period.From, period.To))
 	require.NoError(t, err)
 	_, err = pool.Exec(t.Context(), `
@@ -233,7 +237,11 @@ func TestDemoSeedAfterNewTemplateVersion(t *testing.T) {
 		trackID, trackVersionID))
 
 	// Удаляем assessment: следующий seed должен создать его заново для версии трека.
+	// Сначала items: assessment_items ссылаются на assessments без CASCADE.
 	period := DemoPeriod(time.Now())
+	_, err = pool.Exec(t.Context(), `DELETE FROM assessment_items WHERE assessment_id = $1`,
+		AssessmentID("demo-dev", "backend", period.From, period.To))
+	require.NoError(t, err)
 	_, err = pool.Exec(t.Context(), `DELETE FROM assessments WHERE id = $1`,
 		AssessmentID("demo-dev", "backend", period.From, period.To))
 	require.NoError(t, err)
