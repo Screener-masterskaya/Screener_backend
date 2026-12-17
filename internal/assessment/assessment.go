@@ -77,7 +77,7 @@ type Report struct {
 	PeriodFrom string    `json:"period_from"`
 	PeriodTo   string    `json:"period_to"`
 	Levels     []Level   `json:"levels"`
-	MaxLevel   int       `json:"maxLevel"`
+	MaxLevel   int       `json:"max_level"`
 	Items      []Item    `json:"items"`
 	Answered   int       `json:"answered"`
 	Total      int       `json:"total"`

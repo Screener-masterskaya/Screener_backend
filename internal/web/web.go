@@ -54,6 +54,8 @@ type Options struct {
 	UIKit bool
 	// MatrixReader enables the matrix library when provided.
 	MatrixReader catalog.Reader
+	// HomeMiddleware establishes the demo owner on the root page.
+	HomeMiddleware func(http.Handler) http.Handler
 }
 
 // navLink is a navigation entry prepared for the layout.
@@ -78,6 +80,7 @@ type Handler struct {
 	uiKit        bool
 	nav          []navItem
 	matrixReader catalog.Reader
+	homeHandler  http.Handler
 }
 
 // New parses all templates once. A broken template fails here, at startup,
@@ -121,21 +124,26 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		nav = append(nav, uiKitNav)
 	}
 
-	return &Handler{
+	handler := &Handler{
 		log:          log,
 		pages:        pages,
+		matrixReader: opts.MatrixReader,
 		static:       http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
 		uiKit:        opts.UIKit,
 		nav:          nav,
-		matrixReader: opts.MatrixReader,
-	}, nil
+	}
+	handler.homeHandler = http.HandlerFunc(handler.home)
+	if opts.HomeMiddleware != nil {
+		handler.homeHandler = opts.HomeMiddleware(handler.homeHandler)
+	}
+	return handler, nil
 }
 
 // Routes registers the UI pages and static files on r.
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(securityHeaders)
-		r.Get("/", h.home)
+		r.Method(http.MethodGet, "/", h.homeHandler)
 		if h.matrixReader != nil {
 			r.Get(matricesNav.Href, h.matrices)
 		}

@@ -104,6 +104,10 @@ func TestAssessmentRoundTrip(t *testing.T) {
 			), http.StatusOK)
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &report))
 			require.Equal(t, scale, report.MaxLevel)
+			var fields map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &fields))
+			require.Equal(t, strconv.Itoa(scale), string(fields["max_level"]))
+			require.NotContains(t, fields, "maxLevel")
 			require.Len(t, report.Levels, scale)
 			require.Equal(t, scale, report.Levels[scale-1].Score)
 			require.Equal(t, 2, report.Total)
