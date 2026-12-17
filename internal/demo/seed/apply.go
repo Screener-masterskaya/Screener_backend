@@ -131,7 +131,7 @@ func applyTrack(ctx context.Context, w Writer, track Track, period Period) error
 	if len(requirements) == 0 {
 		return fmt.Errorf("version %s has no requirements", trackVersionID)
 	}
-	return w.InsertItems(ctx, assessmentID, version.ID,
+	return w.InsertItems(ctx, assessmentID, trackVersionID,
 		planItems(requirements, levelPosition(version.Levels, track.CurrentLevelKey), levelPosition(version.Levels, track.TargetLevelKey)))
 }
 
