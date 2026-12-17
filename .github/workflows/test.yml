@@ -1,0 +1,29 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # Интеграционные тесты поднимают PostgreSQL через testcontainers:
+      # на ubuntu-раннерах Docker доступен из коробки.
+      - name: Test
+        run: go test -race ./...
+        timeout-minutes: 15
