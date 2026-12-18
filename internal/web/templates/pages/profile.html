@@ -1,0 +1,21 @@
+{{define "content"}}
+{{template "page-header" dict "Title" .Title}}
+{{with .Data}}
+<a class="btn btn-secondary" href="{{.ReportHref}}">К отчёту по навыкам</a>
+{{if .Empty}}<p class="mt-3">Заполните отчёт, чтобы сравнить текущий профиль с целевым.</p>{{end}}
+
+<section class="mt-3 card" data-profile-url="{{.APIHref}}">
+  <p data-profile-status role="status">Загружаем профиль…</p>
+  <div class="profile-chart" data-profile-plot hidden>
+    <canvas role="img" aria-label="Текущий и целевой профили по компетенциям"></canvas>
+  </div>
+  <table class="table profile-values mt-3" data-profile-values hidden>
+    <caption class="text-left">Значения по компетенциям</caption>
+    <thead><tr><th scope="col">Компетенция</th><th scope="col">Текущий</th><th scope="col">Целевой</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+<script src="/static/vendor/chart-4.5.1.umd.min.js" defer></script>
+<script src="/static/profile.js" defer></script>
+{{end}}
+{{end}}

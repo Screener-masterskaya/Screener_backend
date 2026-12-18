@@ -3,6 +3,7 @@
 {{$report := .Data.Report}}
 <p class="text-sm text-slate-600">Период: <time>{{$report.PeriodFrom}}</time> — <time>{{$report.PeriodTo}}</time></p>
 <div id="report-progress" class="mt-3" aria-live="polite">{{template "report-progress" $report}}</div>
+<a class="mt-3 btn btn-secondary" href="{{printf "/reports/%s/profile?%s" $report.Track.ID .Data.Query}}">Роза ветров</a>
 
 
 <div id="report-answers" class="mt-3 grid gap-4">

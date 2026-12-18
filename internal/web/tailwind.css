@@ -37,12 +37,20 @@
     @apply mb-1 block text-sm font-medium text-slate-700;
   }
 
+  .profile-chart {
+    @apply relative h-72 min-w-0 sm:h-96;
+  }
+
   .table {
     @apply min-w-full divide-y divide-slate-200 text-left text-sm;
   }
 
   .table th {
     @apply px-3 py-2 font-semibold whitespace-nowrap text-slate-700 sm:px-4 sm:py-3;
+  }
+
+  .profile-values tbody th {
+    @apply whitespace-normal wrap-anywhere;
   }
 
   .table td {
