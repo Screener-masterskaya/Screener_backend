@@ -58,7 +58,7 @@ func NewApp(
 
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
-	webOptions := web.Options{MatrixReader: matrixReader, UIKit: cfg.AppEnv != envProduction}
+	webOptions := web.Options{MatrixReader: matrixReader, AssessmentStore: assessmentStore, UIKit: cfg.AppEnv != envProduction}
 	if demoStore != nil {
 		webOptions.HomeMiddleware = demosession.Middleware(demoStore, log, cfg.AppEnv == envProduction)
 	}

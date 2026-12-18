@@ -17,9 +17,10 @@ const (
 )
 
 type matricesPage struct {
-	Items     []catalog.MatrixSummary
-	FirstHref string
-	NextHref  string
+	Items         []catalog.MatrixSummary
+	ReportEnabled bool
+	FirstHref     string
+	NextHref      string
 }
 
 func (h *Handler) matrices(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +45,7 @@ func (h *Handler) matrices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := matricesPage{Items: page.Items}
+	data := matricesPage{Items: page.Items, ReportEnabled: h.reportStore != nil && h.reportMiddleware != nil}
 	if after != nil {
 		data.FirstHref = matricesNav.Href
 	}
