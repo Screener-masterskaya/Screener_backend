@@ -23,6 +23,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
+	"github.com/Screener-masterskaya/Screener_backend/internal/profile"
 )
 
 func TestAssessmentRoundTrip(t *testing.T) {
@@ -92,6 +93,24 @@ func TestAssessmentRoundTrip(t *testing.T) {
 			path := tracks + "/" + created.ID.String() + "/self-assessment"
 			first := path + "?period=2026-Q3"
 			second := path + "?period_from=2026-10-01&period_to=2026-12-31"
+			profilePath := "/api/v1/me/profile?track_id=" + created.ID.String()
+			checkProfile := func(period string, current float64) {
+				t.Helper()
+				start := time.Now()
+				rec := request(t, owner, http.MethodGet, profilePath+period, nil, http.StatusOK)
+				t.Logf("GET /api/v1/me/profile %s took %s", period, time.Since(start))
+				var got profile.Profile
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+				require.Equal(t, scale, got.MaxLevel)
+				require.Len(t, got.Groups, 1)
+				require.Equal(t, "Engineering", got.Groups[0].Name)
+				require.Equal(t, float64(1+scale)/2, got.Groups[0].Target)
+				require.Equal(t, current, got.Groups[0].Current)
+			}
+			const q3 = "&period=2026-Q3"
+			request(t, stranger, http.MethodGet, profilePath+q3, nil, http.StatusNotFound)
+			checkProfile(q3, 0)
+			// Reading the profile must not create a draft.
 			var report assessment.Report
 			request(t, owner, http.MethodGet, first, nil, http.StatusNotFound)
 			input := func(items ...assessment.Answer) map[string][]assessment.Answer {
@@ -133,6 +152,15 @@ func TestAssessmentRoundTrip(t *testing.T) {
 			report = assessment.Report{}
 			require.NoError(t, json.Unmarshal(request(t, owner, http.MethodGet, first, nil, http.StatusOK).Body.Bytes(), &report))
 			require.Equal(t, original, report)
+			const q4 = "&period_from=2026-10-01&period_to=2026-12-31"
+			checkProfile(q4, 0)
+			// A single nonzero score must not be averaged with an unanswered item.
+			request(t, owner, http.MethodPatch, second, input(
+				assessment.Answer{RequirementID: requirements[0], Score: &scale},
+			), http.StatusOK)
+			checkProfile(q4, float64(scale))
+			checkProfile(q3, float64(scale)/2)
+			request(t, stranger, http.MethodGet, profilePath+q3, nil, http.StatusNotFound)
 		})
 	}
 }
