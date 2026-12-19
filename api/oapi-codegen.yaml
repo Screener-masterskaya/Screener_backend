@@ -5,6 +5,6 @@ generate:
   chi-server: true
   strict-server: true
 output-options:
-  # Assessment handlers are mounted with the demo session middleware.
+  # Assessment and evidence handlers are mounted with the demo session middleware.
   skip-prune: true
-  exclude-tags: [Agent, demo-reports]
+  exclude-tags: [Agent, demo-reports, evidence]
