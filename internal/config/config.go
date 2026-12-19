@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"github.com/google/uuid"
 )
 
 type Config struct {
@@ -19,6 +20,14 @@ type Config struct {
 	DatabaseURL string
 	HTTPServer
 	Postgres PostgresPool
+	Agent    Agent
+}
+
+// Agent configures the external Agent API bearer token and its effective owner.
+type Agent struct {
+	Token  string
+	UserID uuid.UUID
+	Scopes []string
 }
 
 type HTTPServer struct {
@@ -114,7 +123,48 @@ func Load() (*Config, error) {
 	}
 	cfg.Postgres.MaxConns = int32(maxConns)
 
+	agentCfg, err := loadAgentConfig()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Agent = agentCfg
+
 	return cfg, nil
+}
+
+var defaultAgentScopes = []string{"matrix:read", "evidence:read", "evidence:write"}
+
+const agentTokenPrefix = "scr_"
+
+func loadAgentConfig() (Agent, error) {
+	agentCfg := Agent{
+		Token: strings.TrimSpace(os.Getenv("AGENT_TOKEN")),
+	}
+	if agentCfg.Token != "" && !strings.HasPrefix(agentCfg.Token, agentTokenPrefix) {
+		return Agent{}, errors.New("AGENT_TOKEN must start with scr_")
+	}
+	if rawUserID := strings.TrimSpace(os.Getenv("AGENT_USER_ID")); rawUserID != "" {
+		id, err := uuid.Parse(rawUserID)
+		if err != nil || id == uuid.Nil {
+			return Agent{}, errors.New("AGENT_USER_ID must be a valid non-nil UUID")
+		}
+		agentCfg.UserID = id
+	} else if agentCfg.Token != "" {
+		return Agent{}, errors.New("AGENT_USER_ID is required when AGENT_TOKEN is set")
+	}
+
+	rawScopes, ok := os.LookupEnv("AGENT_SCOPES")
+	if !ok {
+		agentCfg.Scopes = append([]string(nil), defaultAgentScopes...)
+		return agentCfg, nil
+	}
+	for _, part := range strings.Split(rawScopes, ",") {
+		scope := strings.TrimSpace(part)
+		if scope != "" {
+			agentCfg.Scopes = append(agentCfg.Scopes, scope)
+		}
+	}
+	return agentCfg, nil
 }
 
 func envOrDefault(name, fallback string) string {
