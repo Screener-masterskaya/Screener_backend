@@ -13,6 +13,8 @@ package evidence
 import (
 	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -83,6 +85,9 @@ func Next(from Status, action Action) (Status, error) {
 	}
 	return to, nil
 }
+
+// externalIDPattern is ExternalID of api/openapi.yaml: "<source>:<id>".
+var externalIDPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*):.+$`)
 
 // SourceManual is the source of a fact created by hand.
 const SourceManual = "manual"
@@ -190,10 +195,17 @@ func (f Fields) validate() []string {
 	} else if f.PeriodTo.Before(f.PeriodFrom) {
 		problems = append(problems, "period_from must not be after period_to")
 	}
-	if f.SourceURL != nil && strings.TrimSpace(*f.SourceURL) == "" {
-		problems = append(problems, "source_url must not be empty when set")
+	if f.SourceURL != nil && !isWebURL(*f.SourceURL) {
+		problems = append(problems, "source_url must be an absolute http or https URL")
 	}
 	return problems
+}
+
+// isWebURL accepts only absolute http(s) links: the UI shows source_url as a link,
+// so schemes like javascript: must not get through.
+func isWebURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // validateManual checks a fact created by its owner.
@@ -202,8 +214,21 @@ func (n NewEvidence) validateManual() error {
 	if n.Source != "" && !sources[n.Source] {
 		problems = append(problems, fmt.Sprintf("unknown source %q", n.Source))
 	}
-	if n.ExternalID != nil && strings.TrimSpace(*n.ExternalID) == "" {
-		problems = append(problems, "external_id must not be empty when set")
+	if n.ExternalID != nil {
+		source := n.Source
+		if source == "" {
+			source = SourceManual
+		}
+		// The source is part of the canonical external_id (api-conventions.md, § 4).
+		m := externalIDPattern.FindStringSubmatch(*n.ExternalID)
+		switch {
+		case strings.TrimSpace(*n.ExternalID) == "":
+			problems = append(problems, "external_id must not be empty when set")
+		case m == nil:
+			problems = append(problems, "external_id must look like <source>:<id>")
+		case m[1] != source:
+			problems = append(problems, fmt.Sprintf("external_id prefix %q must match source %q", m[1], source))
+		}
 	}
 	if len(n.Links) == 0 {
 		problems = append(problems, "at least one link to a skill or a requirement is required")
@@ -232,6 +257,9 @@ func (l LinkInput) validateManual() []string {
 	}
 	if (l.OverrideID == nil) != (l.OverrideRevision == nil) {
 		problems = append(problems, "override_id and override_revision go together")
+	}
+	if l.OverrideRevision != nil && *l.OverrideRevision < 1 {
+		problems = append(problems, "override_revision must be at least 1")
 	}
 	if l.OverrideID != nil && l.RequirementID == nil {
 		problems = append(problems, "an override is only allowed with requirement_id")

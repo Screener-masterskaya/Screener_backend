@@ -85,6 +85,7 @@ CREATE TABLE evidence_match (
             OR (override_id IS NOT NULL AND override_revision IS NOT NULL AND requirement_id IS NOT NULL)
         ),
     CONSTRAINT evidence_match_confidence_range CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
+    CONSTRAINT evidence_match_override_revision_positive CHECK (override_revision IS NULL OR override_revision >= 1),
     CONSTRAINT evidence_match_reason_not_empty CHECK (reason <> ''),
     -- Предложения - часть факта и удаляются вместе с ним
     CONSTRAINT evidence_match_evidence_id_fkey FOREIGN KEY (evidence_id) REFERENCES evidence (id) ON DELETE CASCADE,
@@ -133,6 +134,7 @@ CREATE TABLE evidence_requirement (
     CONSTRAINT evidence_requirement_pkey PRIMARY KEY (evidence_id, requirement_id),
     CONSTRAINT evidence_requirement_criterion_not_empty CHECK (criterion_text <> ''),
     CONSTRAINT evidence_requirement_override_pair CHECK ((override_id IS NULL) = (override_revision IS NULL)),
+    CONSTRAINT evidence_requirement_override_revision_positive CHECK (override_revision IS NULL OR override_revision >= 1),
     CONSTRAINT evidence_requirement_evidence_id_fkey FOREIGN KEY (evidence_id) REFERENCES evidence (id) ON DELETE CASCADE,
     -- Требование и трек принадлежат одной версии матрицы (составные FK, как в ER-модели)
     CONSTRAINT evidence_requirement_requirement_fkey FOREIGN KEY (matrix_version_id, requirement_id)

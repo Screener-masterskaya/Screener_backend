@@ -75,7 +75,16 @@ func TestValidateManual(t *testing.T) {
 		{name: "period backwards", change: func(n *NewEvidence) { n.PeriodTo = n.PeriodFrom.AddDate(0, 0, -1) }, wantErr: "must not be after"},
 		{name: "unknown source", change: func(n *NewEvidence) { n.Source = "telegram" }, wantErr: `unknown source "telegram"`},
 		{name: "empty external id", change: func(n *NewEvidence) { n.ExternalID = ptr("") }, wantErr: "external_id must not be empty"},
-		{name: "empty source url", change: func(n *NewEvidence) { n.SourceURL = ptr(" ") }, wantErr: "source_url must not be empty"},
+		{name: "external id without source", change: func(n *NewEvidence) { n.ExternalID = ptr("pr-123") }, wantErr: "must look like <source>:<id>"},
+		{name: "external id of another source", change: func(n *NewEvidence) { n.Source, n.ExternalID = "jira", ptr("github:org/repo:pr:1") }, wantErr: `prefix "github" must match source "jira"`},
+		{name: "manual external id", change: func(n *NewEvidence) { n.ExternalID = ptr("manual:note-1") }},
+		{name: "empty source url", change: func(n *NewEvidence) { n.SourceURL = ptr(" ") }, wantErr: "source_url must be an absolute http or https URL"},
+		{name: "javascript source url", change: func(n *NewEvidence) { n.SourceURL = ptr("javascript:alert(1)") }, wantErr: "source_url must be an absolute http or https URL"},
+		{name: "relative source url", change: func(n *NewEvidence) { n.SourceURL = ptr("/pr/1") }, wantErr: "source_url must be an absolute http or https URL"},
+		{name: "https source url", change: func(n *NewEvidence) { n.SourceURL = ptr("https://github.com/org/repo/pull/1") }},
+		{name: "override revision below 1", change: func(n *NewEvidence) {
+			n.Links[0] = LinkInput{RequirementID: ptr(uuid.New()), TrackID: ptr(uuid.New()), OverrideID: ptr(uuid.New()), OverrideRevision: ptr(0), Reason: "r"}
+		}, wantErr: "override_revision must be at least 1"},
 		{name: "no links", change: func(n *NewEvidence) { n.Links = nil }, wantErr: "at least one link"},
 		{name: "link without target", change: func(n *NewEvidence) { n.Links[0].SkillID = nil }, wantErr: "links[0]: a skill or a requirement is required"},
 		{name: "requirement without track", change: func(n *NewEvidence) { n.Links[0].RequirementID = ptr(uuid.New()) }, wantErr: "track_id is required"},
