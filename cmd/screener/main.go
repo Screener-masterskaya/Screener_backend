@@ -14,6 +14,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/repository"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/service"
+	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 	"github.com/Screener-masterskaya/Screener_backend/internal/logger"
 	matrixpostgres "github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog/postgres"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
@@ -60,7 +61,7 @@ func run() int {
 
 	dictionaryService := service.New(repository.New(pool))
 	matrixReader := matrixpostgres.New(pool)
-	app, err := app.NewApp(cfg, log, pool, httpMetrics, dictionaryService, matrixReader, demosession.NewPostgresStore(pool), assessment.NewRepository(pool))
+	app, err := app.NewApp(cfg, log, pool, httpMetrics, dictionaryService, matrixReader, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
 	if err != nil {
 		log.Error("failed to initialize application", slog.Any("error", err))
 		return 1
