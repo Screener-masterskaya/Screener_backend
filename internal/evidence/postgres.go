@@ -188,10 +188,14 @@ func (r *Repository) Accept(ctx context.Context, userID, id uuid.UUID) (Evidence
 // confirms its matches. Matches stay as proposed; user_id, source and external_id
 // never change (lifecycle, § 2).
 func (r *Repository) Edit(ctx context.Context, userID, id uuid.UUID, f Fields) (Evidence, error) {
-	if err := invalid(f.validate()); err != nil {
-		return Evidence{}, err
-	}
-	return r.transition(ctx, userID, id, ActionEdit, &f, nil)
+	return r.EditFunc(ctx, userID, id, func(Fields) (Fields, error) { return f, nil })
+}
+
+// EditFunc is Edit where the new fields are computed from the current ones under
+// the row lock, so a partial update (PATCH) never overwrites a concurrent change
+// of fields it did not touch. An error from apply is returned as is.
+func (r *Repository) EditFunc(ctx context.Context, userID, id uuid.UUID, apply func(Fields) (Fields, error)) (Evidence, error) {
+	return r.transition(ctx, userID, id, ActionEdit, apply, nil)
 }
 
 // Reject declines a suggested fact. reason is optional.
@@ -270,7 +274,7 @@ func (r *Repository) Delete(ctx context.Context, userID, id uuid.UUID) error {
 // transition moves a fact to the next status, optionally with new fields, and
 // writes the audit record in the same transaction. The row lock keeps two
 // concurrent actions from both passing the status check.
-func (r *Repository) transition(ctx context.Context, userID, id uuid.UUID, action Action, f *Fields, reason *string) (Evidence, error) {
+func (r *Repository) transition(ctx context.Context, userID, id uuid.UUID, action Action, apply func(Fields) (Fields, error), reason *string) (Evidence, error) {
 	var ev Evidence
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		cur, err := load(ctx, tx, userID, id, true)
@@ -284,15 +288,21 @@ func (r *Repository) transition(ctx context.Context, userID, id uuid.UUID, actio
 
 		changes := map[string]change{"status": {From: cur.Status, To: next}}
 		fields := cur.Fields
-		if f != nil {
-			diff := diffFields(cur.Fields, *f)
+		if apply != nil {
+			fields, err = apply(cur.Fields)
+			if err != nil {
+				return err
+			}
+			if err := invalid(fields.validate()); err != nil {
+				return err
+			}
+			diff := diffFields(cur.Fields, fields)
 			if len(diff) == 0 {
 				return fmt.Errorf("%w: nothing to change", ErrInvalid)
 			}
 			for k, v := range diff {
 				changes[k] = v
 			}
-			fields = *f
 		}
 
 		_, err = tx.Exec(ctx, `

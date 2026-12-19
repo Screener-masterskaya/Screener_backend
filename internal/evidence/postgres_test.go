@@ -389,6 +389,42 @@ func TestRepository(t *testing.T) {
 		assert.Equal(t, ptr("дубль"), a[2].Reason)
 	})
 
+	t.Run("concurrent partial edits both survive", func(t *testing.T) {
+		ev, _, err := repo.Create(ctx, f.owner, f.manualFor("race"))
+		require.NoError(t, err)
+
+		inside, release := make(chan struct{}), make(chan struct{})
+		firstDone := make(chan error, 1)
+		go func() {
+			_, err := repo.EditFunc(ctx, f.owner, ev.ID, func(cur Fields) (Fields, error) {
+				close(inside) // the row is locked now
+				<-release
+				cur.Title = "title from A"
+				return cur, nil
+			})
+			firstDone <- err
+		}()
+		<-inside
+
+		secondDone := make(chan error, 1)
+		go func() {
+			_, err := repo.EditFunc(ctx, f.owner, ev.ID, func(cur Fields) (Fields, error) {
+				cur.Description = ptr("description from B")
+				return cur, nil
+			})
+			secondDone <- err
+		}()
+		time.Sleep(100 * time.Millisecond) // B is now waiting for A's row lock
+		close(release)
+		require.NoError(t, <-firstDone)
+		require.NoError(t, <-secondDone)
+
+		got, err := repo.Get(ctx, f.owner, ev.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "title from A", got.Title, "B must not bring back the old title")
+		assert.Equal(t, ptr("description from B"), got.Description)
+	})
+
 	t.Run("edit without changes is rejected", func(t *testing.T) {
 		ev, _, err := repo.Create(ctx, f.owner, f.manual("same"))
 		require.NoError(t, err)
