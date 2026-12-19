@@ -15,6 +15,7 @@ func resetConfigEnv(t *testing.T) {
 		"APP_ENV", "HTTP_ADDR", "HTTP_READ_TIMEOUT", "HTTP_WRITE_TIMEOUT",
 		"HTTP_IDLE_TIMEOUT", "HTTP_SHUTDOWN_TIMEOUT", "LOG_LEVEL", "LOG_FORMAT",
 		"METRICS_ADDR", "DATABASE_URL", "DB_MAX_CONNS", "DB_MAX_CONN_LIFETIME", "DB_CONNECT_TIMEOUT",
+		"AGENT_TOKEN", "AGENT_USER_ID", "AGENT_SCOPES",
 	} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
@@ -42,6 +43,12 @@ func TestLoadDefaults(t *testing.T) {
 	wantPool := PostgresPool{10, time.Hour, 5 * time.Second}
 	if cfg.Postgres != wantPool {
 		t.Errorf("Postgres = %+v, want %+v", cfg.Postgres, wantPool)
+	}
+	if cfg.Agent.Token != "" {
+		t.Errorf("Agent.Token = %q, want empty", cfg.Agent.Token)
+	}
+	if len(cfg.Agent.Scopes) != 3 {
+		t.Errorf("Agent.Scopes = %v, want 3 default scopes", cfg.Agent.Scopes)
 	}
 }
 
@@ -100,6 +107,8 @@ func TestLoadValidation(t *testing.T) {
 		{"zero connection timeout", "DB_CONNECT_TIMEOUT", "0s"},
 		{"zero pool maximum", "DB_MAX_CONNS", "0"},
 		{"overflowing pool maximum", "DB_MAX_CONNS", "2147483648"},
+		{"invalid agent user id", "AGENT_USER_ID", "not-a-uuid"},
+		{"agent token without scr_ prefix", "AGENT_TOKEN", "plain_token"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			resetConfigEnv(t)
@@ -113,5 +122,33 @@ func TestLoadValidation(t *testing.T) {
 				t.Fatal("configuration error exposed a password")
 			}
 		})
+	}
+}
+
+func TestLoadAgentConfig(t *testing.T) {
+	resetConfigEnv(t)
+	t.Setenv("AGENT_TOKEN", "  scr_test_123  ")
+	t.Setenv("AGENT_USER_ID", "0193b1d0-6f4e-7c2a-9b31-000000000001")
+	t.Setenv("AGENT_SCOPES", "matrix:read, evidence:write")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Agent.Token != "scr_test_123" {
+		t.Errorf("Agent.Token = %q, want scr_test_123", cfg.Agent.Token)
+	}
+	if cfg.Agent.UserID.String() != "0193b1d0-6f4e-7c2a-9b31-000000000001" {
+		t.Errorf("Agent.UserID = %s, want 0193b1d0-6f4e-7c2a-9b31-000000000001", cfg.Agent.UserID)
+	}
+	if len(cfg.Agent.Scopes) != 2 || cfg.Agent.Scopes[0] != "matrix:read" || cfg.Agent.Scopes[1] != "evidence:write" {
+		t.Errorf("Agent.Scopes = %v, want [matrix:read evidence:write]", cfg.Agent.Scopes)
+	}
+
+	// Token set without AGENT_USER_ID must fail.
+	resetConfigEnv(t)
+	t.Setenv("AGENT_TOKEN", "scr_test_123")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "AGENT_USER_ID") {
+		t.Fatalf("expected error requiring AGENT_USER_ID when AGENT_TOKEN is set, got %v", err)
 	}
 }
