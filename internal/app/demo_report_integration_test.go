@@ -22,6 +22,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
+	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 )
 
 func TestDemoBrowserReportOwnership(t *testing.T) {
@@ -52,7 +53,7 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
  INSERT INTO levels(matrix_version_id,key,name,position)
  SELECT id,'e1','E1',1 FROM v RETURNING matrix_version_id,id`).Scan(&version, &level)
 	require.NoError(t, err)
-	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool))
+	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()
@@ -91,6 +92,10 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
 	request(other, http.MethodGet, path, nil, 404)
 	request(other, http.MethodPatch, path, patch, 404)
 	require.JSONEq(t, string(saved), string(request(owner, http.MethodGet, path, nil, 200)))
+
+	// The evidence API is mounted under the same demo session.
+	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(request(owner, http.MethodGet, "/api/v1/evidence", nil, 200)))
+	request(other, http.MethodGet, "/api/v1/evidence/"+uuid.NewString(), nil, 404)
 
 	// Clearing the jar starts a new session. The original owner and report survive.
 	owner.Jar, err = cookiejar.New(nil)
