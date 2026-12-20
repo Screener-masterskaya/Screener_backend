@@ -87,6 +87,9 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
 	path := tracks + "/" + track.ID.String() + "/self-assessment?period=2026-Q4"
 	patch := map[string]any{"items": []assessment.Answer{}}
 	saved := request(owner, http.MethodPatch, path, patch, 200)
+	profilePath := "/api/v1/me/profile?track_id=" + track.ID.String() + "&period=2026-Q4"
+	require.JSONEq(t, `{"max_level":1,"groups":[]}`, string(request(owner, http.MethodGet, profilePath, nil, 200)))
+	request(other, http.MethodGet, profilePath, nil, 404)
 	require.JSONEq(t, "[]", string(request(other, http.MethodGet, tracks, nil, 200)))
 	request(other, http.MethodGet, path, nil, 404)
 	request(other, http.MethodPatch, path, patch, 404)

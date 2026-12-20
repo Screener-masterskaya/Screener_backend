@@ -56,13 +56,22 @@ func scanTrack(row pgx.CollectableRow) (Track, error) {
 }
 
 func (s *Repository) Get(ctx context.Context, userID, trackID uuid.UUID, period Period) (Report, error) {
+	return s.get(ctx, userID, trackID, period, false)
+}
+
+// GetForProfile also returns the target before the first save, without creating a draft.
+func (s *Repository) GetForProfile(ctx context.Context, userID, trackID uuid.UUID, period Period) (Report, error) {
+	return s.get(ctx, userID, trackID, period, true)
+}
+
+func (s *Repository) get(ctx context.Context, userID, trackID uuid.UUID, period Period, allowEmpty bool) (Report, error) {
 	var report Report
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		track, err := findTrack(ctx, tx, userID, trackID, false)
 		if err != nil {
 			return err
 		}
-		report, err = readReport(ctx, tx, track, period)
+		report, err = readReport(ctx, tx, track, period, allowEmpty)
 		return err
 	})
 	return report, err
@@ -102,7 +111,7 @@ func (s *Repository) Save(ctx context.Context, userID, trackID uuid.UUID, period
 			}
 		}
 
-		report, err = readReport(ctx, tx, track, period)
+		report, err = readReport(ctx, tx, track, period, false)
 		return err
 	})
 	return report, err
@@ -149,7 +158,7 @@ func getOrCreateDraft(ctx context.Context, tx pgx.Tx, track Track, userID uuid.U
 	return id, err
 }
 
-func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period) (Report, error) {
+func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period, allowEmpty bool) (Report, error) {
 	report := Report{Track: track, PeriodFrom: period.From.Format("2006-01-02"), PeriodTo: period.To.Format("2006-01-02")}
 	err := tx.QueryRow(ctx, `
 		SELECT id, type, status FROM assessments
@@ -157,10 +166,12 @@ func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period) (Rep
 		  AND status IN ('draft', 'submitted')
 		ORDER BY (status = 'draft') DESC, created_at DESC, id DESC LIMIT 1`,
 		track.ID, period.From, period.To).Scan(&report.ID, &report.Type, &report.Status)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Report{}, ErrNotFound
-	}
-	if err != nil {
+	missing := errors.Is(err, pgx.ErrNoRows)
+	if missing {
+		if !allowEmpty {
+			return Report{}, ErrNotFound
+		}
+	} else if err != nil {
 		return Report{}, err
 	}
 	rows, err := tx.Query(ctx, `
@@ -178,6 +189,27 @@ func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period) (Rep
 		return Report{}, err
 	}
 	report.MaxLevel = len(report.Levels)
+
+	if missing {
+		// Mirror the active requirements copied into a new draft by getOrCreateDraft.
+		rows, err = tx.Query(ctx, `
+			SELECT r.id, r.level_id, g.id, g.name
+			FROM level_requirements r
+			JOIN matrix_skills ms ON ms.matrix_version_id = r.matrix_version_id AND ms.id = r.matrix_skill_id
+			JOIN competency_groups g ON g.matrix_version_id = ms.matrix_version_id AND g.id = ms.group_id
+			WHERE r.matrix_version_id = $1 AND ms.active
+			ORDER BY g.position, ms.position, r.id`, track.VersionID)
+		if err != nil {
+			return Report{}, err
+		}
+		report.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Item, error) {
+			var item Item
+			err := row.Scan(&item.RequirementID, &item.LevelID, &item.GroupID, &item.GroupName)
+			return item, err
+		})
+		report.Total = len(report.Items)
+		return report, err
+	}
 
 	rows, err = tx.Query(ctx, `
 		SELECT ai.requirement_id, ai.score, ai.comment, ai.criterion_text,
