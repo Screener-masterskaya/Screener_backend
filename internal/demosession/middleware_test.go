@@ -154,3 +154,57 @@ func TestDemoSessionLookupFailureStopsRequest(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, response.Code)
 	require.Empty(t, response.Header().Get("Set-Cookie"))
 }
+
+type lookupStore struct {
+	Store
+	id    uuid.UUID
+	err   error
+	calls int
+}
+
+func (s *lookupStore) FindUser(context.Context, [32]byte) (uuid.UUID, error) {
+	s.calls++
+	return s.id, s.err
+}
+
+func TestOptionalMiddleware(t *testing.T) {
+	valid := base64.RawURLEncoding.EncodeToString(make([]byte, tokenSize))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, tt := range []struct {
+		name        string
+		value       string
+		id          uuid.UUID
+		err         error
+		wantLookups int
+		wantStatus  int
+	}{
+		{"no cookie", "", uuid.Nil, nil, 0, http.StatusOK},
+		{"bad base64", "!", uuid.Nil, nil, 0, http.StatusOK},
+		{"short token", "YWJj", uuid.Nil, nil, 0, http.StatusOK},
+		{"expired", valid, uuid.Nil, ErrSessionNotFound, 1, http.StatusOK},
+		{"found", valid, uuid.New(), nil, 1, http.StatusOK},
+		{"store unavailable", valid, uuid.Nil, errors.New("db error"), 1, http.StatusInternalServerError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &lookupStore{id: tt.id, err: tt.err}
+			called := false
+			handler := OptionalMiddleware(store, log)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				id, ok := UserID(r.Context())
+				require.Equal(t, tt.id != uuid.Nil, ok)
+				require.Equal(t, tt.id, id)
+			}))
+			req := httptest.NewRequest(http.MethodGet, "/matrices", nil)
+			if tt.value != "" {
+				req.AddCookie(&http.Cookie{Name: cookieName, Value: tt.value})
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			require.Equal(t, tt.wantStatus, rec.Code)
+			require.Equal(t, tt.wantStatus == http.StatusOK, called)
+			require.Equal(t, tt.wantLookups, store.calls)
+			require.Empty(t, rec.Header().Values("Set-Cookie"))
+			require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+		})
+	}
+}

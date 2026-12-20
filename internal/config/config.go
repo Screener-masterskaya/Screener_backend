@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	AppEnv      string
+	DemoMode    bool
 	LogLevel    string
 	LogFormat   string
 	MetricsAddr string
@@ -44,6 +45,12 @@ func Load() (*Config, error) {
 		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		HTTPServer:  HTTPServer{Address: envOrDefault("HTTP_ADDR", "localhost:8080")},
 	}
+
+	demoMode, err := strconv.ParseBool(envOrDefault("DEMO_MODE", "false"))
+	if err != nil {
+		return nil, errors.New("DEMO_MODE invalid input value")
+	}
+	cfg.DemoMode = demoMode
 
 	if cfg.DatabaseURL == "" {
 		return nil, errors.New("DATABASE_URL is required")

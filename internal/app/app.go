@@ -45,7 +45,7 @@ func NewApp(
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
 	demoStore demosession.Store,
-	assessmentStore api.AssessmentStore,
+	assessmentStore web.AssessmentStore,
 ) (*App, error) {
 	var writeSchemas api.DictionaryWriteSchemas
 	if dictionaryService != nil {
@@ -58,7 +58,14 @@ func NewApp(
 
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
-	webOptions := web.Options{MatrixReader: matrixReader, AssessmentStore: assessmentStore, UIKit: cfg.AppEnv != envProduction}
+	webOptions := web.Options{
+		MatrixReader:    matrixReader,
+		AssessmentStore: assessmentStore,
+		UIKit:           cfg.AppEnv != envProduction,
+		DemoMode:        cfg.DemoMode,
+		DemoStore:       demoStore,
+		SecureCookies:   cfg.AppEnv == envProduction,
+	}
 	if demoStore != nil {
 		webOptions.HomeMiddleware = demosession.Middleware(demoStore, log, cfg.AppEnv == envProduction)
 	}
