@@ -421,6 +421,9 @@ paths:
     get:
       operationId: getCompetencyProfile
       tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
       summary: Получить профиль компетенций за период
       description: |
         Владелец трека определяется по сессии. Укажите квартал period или
@@ -456,9 +459,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [maxLevel, groups]
+                required: [max_level, groups]
                 properties:
-                  maxLevel:
+                  max_level:
                     type: integer
                     description: Число уровней в версии матрицы трека, максимум шкалы графика.
                   groups:
@@ -478,7 +481,7 @@ paths:
                           minimum: 0
                           description: Среднее порядковых номеров уровней всех требований группы, включая требования без оценки.
               example:
-                maxLevel: 8
+                max_level: 8
                 groups:
                   - id: '550e8400-e29b-41d4-a716-446655440000'
                     name: Базы данных

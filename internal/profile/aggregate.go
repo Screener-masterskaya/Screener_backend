@@ -24,7 +24,7 @@ type GroupResult struct {
 }
 
 type Profile struct {
-	MaxLevel int           `json:"maxLevel"`
+	MaxLevel int           `json:"max_level"`
 	Groups   []GroupResult `json:"groups"`
 }
 

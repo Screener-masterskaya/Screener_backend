@@ -47,7 +47,7 @@ func TestProfile(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
-	require.JSONEq(t, `{"maxLevel":2,"groups":[{"id":"`+group.String()+`","name":"SQL","current":1,"target":2}]}`, rec.Body.String())
+	require.JSONEq(t, `{"max_level":2,"groups":[{"id":"`+group.String()+`","name":"SQL","current":1,"target":2}]}`, rec.Body.String())
 }
 
 func TestProfileInvalidRequest(t *testing.T) {
