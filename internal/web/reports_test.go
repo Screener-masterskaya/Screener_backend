@@ -81,6 +81,14 @@ func TestReportScaleAndAutosave(t *testing.T) {
 	require.Contains(t, page, `value="0" selected>Не владею`)
 	require.Contains(t, page, `value="8">Уровень 8`)
 	require.NotContains(t, page, `value="9"`)
+	profileURL := "/reports/" + track.String() + "/profile?period_from=2026-10-01&period_to=2026-12-31"
+	require.Contains(t, page, strings.ReplaceAll(profileURL, "&", "&amp;"))
+	resProfile := httptest.NewRecorder()
+	r.ServeHTTP(resProfile, httptest.NewRequest(http.MethodGet, profileURL, nil))
+	require.Equal(t, http.StatusOK, resProfile.Code, resProfile.Body.String())
+	require.Contains(t, resProfile.Body.String(), `data-profile-url="/api/v1/me/profile?track_id=`+
+		track.String()+`&amp;period_from=2026-10-01&amp;period_to=2026-12-31"`)
+	require.Contains(t, resProfile.Body.String(), "Заполните отчёт")
 
 	save := func(score string) *httptest.ResponseRecorder {
 		form := url.Values{"score": {score}, "comment": {"Проверено"}}
