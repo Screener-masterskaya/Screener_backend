@@ -35,6 +35,11 @@
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:py-8">
+    {{if .ReadOnly}}
+      <div class="card mb-3 text-sm text-slate-600" role="status">
+        <strong>Демонстрационный режим.</strong> Данные доступны только для просмотра.
+      </div>
+    {{end}}
     {{template "content" .}}
   </main>
 

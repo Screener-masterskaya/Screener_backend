@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	demoseed "github.com/Screener-masterskaya/Screener_backend/internal/demo/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 )
 
@@ -37,6 +38,15 @@ type userIDKey struct{}
 func UserID(ctx context.Context) (uuid.UUID, bool) {
 	id, ok := ctx.Value(userIDKey{}).(uuid.UUID)
 	return id, ok && id != uuid.Nil
+}
+
+// IsReadOnly разрешено ли текущему пользователю только чтение
+func IsReadOnly(ctx context.Context) bool {
+	id, ok := UserID(ctx)
+	if !ok {
+		return false
+	}
+	return demoseed.IsSwitchableUser(id)
 }
 
 // Middleware establishes a demo session before serving a personal route.
@@ -76,6 +86,21 @@ func OptionalMiddleware(store Store, log *slog.Logger) func(http.Handler) http.H
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, userIDKey{}, id)))
+		})
+	}
+}
+
+// RequireWritable запрещает запись пользователям с доступом только для чтения.
+// При запрете вызывает onForbidden и прекращает обработку запроса.
+// Подключается после middleware определения сессии.
+func RequireWritable(onForbidden http.HandlerFunc) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if IsReadOnly(r.Context()) {
+				onForbidden(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }

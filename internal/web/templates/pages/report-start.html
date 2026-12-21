@@ -4,7 +4,10 @@
 <section class="card wrap-anywhere">
   <h2 class="text-lg font-semibold">{{.Matrix.Name}}</h2>
   {{with .Error}}<p role="alert" class="mt-3">{{.}}</p>{{end}}
-  {{if .Matrix.Levels}}
+  {{if $.ReadOnly}}
+  <p class="mt-3 text-sm text-slate-600">В деморежиме нельзя создать новый отчёт.</p>
+  <a class="mt-3 btn btn-secondary" href="/matrices">Вернуться в библиотеку матриц</a>
+  {{else if .Matrix.Levels}}
   <form method="post" class="mt-3 grid gap-3">
     <label>Текущий уровень
       <select name="current_level_id" class="input" required>

@@ -19,7 +19,10 @@ import (
 	demoseed "github.com/Screener-masterskaya/Screener_backend/internal/demo/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
+	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 )
+
+const readOnlyNotice = "Данные доступны только для просмотра."
 
 type demoTestStore struct {
 	sessionCalls int
@@ -70,6 +73,7 @@ func TestDemoSwitchDisabled(t *testing.T) {
 				require.Equal(t, http.StatusOK, page.Code)
 				require.NotContains(t, page.Body.String(), "Смотреть как")
 				require.NotContains(t, page.Body.String(), "/demo/switch/")
+				require.NotContains(t, page.Body.String(), readOnlyNotice)
 			}
 			path := "/demo/switch/" + demoseed.UserID("demo-dev").String()
 			rec := httptest.NewRecorder()
@@ -108,17 +112,28 @@ func (s *demoReports) Get(_ context.Context, owner, track uuid.UUID, period asse
 	if owner != demoseed.UserID("demo-dev") || track != demoseed.TrackID("demo-dev", "backend") || period != s.period {
 		return assessment.Report{}, assessment.ErrNotFound
 	}
-	return assessment.Report{Track: assessment.Track{ID: track}}, nil
+	score := 1
+	return assessment.Report{
+		Track: assessment.Track{ID: track}, MaxLevel: 1, Answered: 1, Total: 1,
+		Levels: []assessment.Level{{Score: score, Name: "Начальный"}},
+		Items: []assessment.Item{{
+			Answer:    assessment.Answer{RequirementID: uuid.New(), Score: &score, Comment: "Пример из проекта"},
+			GroupName: "Данные", SkillName: "SQL", Criterion: "Пишет запросы",
+		}},
+	}, nil
 }
 
 type demoMatrices struct{}
 
-func (demoMatrices) ListMatrices(context.Context, catalog.ListParams) (catalog.MatrixPage, error) {
-	return catalog.MatrixPage{}, nil
+func (m demoMatrices) ListMatrices(ctx context.Context, _ catalog.ListParams) (catalog.MatrixPage, error) {
+	matrix, err := m.GetMatrix(ctx, matrixseed.MatrixID("backend"))
+	return catalog.MatrixPage{Items: []catalog.MatrixSummary{matrix.MatrixSummary}}, err
 }
 
-func (demoMatrices) GetMatrix(context.Context, uuid.UUID) (catalog.MatrixDetail, error) {
-	return catalog.MatrixDetail{}, nil
+func (demoMatrices) GetMatrix(_ context.Context, id uuid.UUID) (catalog.MatrixDetail, error) {
+	return catalog.MatrixDetail{MatrixSummary: catalog.MatrixSummary{
+		ID: id, Name: "Backend", Levels: []catalog.LevelSummary{{ID: uuid.New(), Name: "Начальный"}},
+	}}, nil
 }
 
 func demoTestRouter(t *testing.T, store *demoTestStore, reports *demoReports) http.Handler {
@@ -142,6 +157,7 @@ func TestDemoPublicPagesWithoutSession(t *testing.T) {
 		require.Empty(t, rec.Header().Values("Set-Cookie"))
 		body := rec.Body.String()
 		require.Contains(t, body, "Смотреть как")
+		require.NotContains(t, body, readOnlyNotice)
 		require.NotContains(t, body, `aria-pressed="true"`)
 		require.Equal(t, 2, strings.Count(body, `aria-pressed="false"`))
 		dev := strings.Index(body, `method="post" action="/demo/switch/`+demoseed.UserID("demo-dev").String()+`"`)
@@ -150,6 +166,9 @@ func TestDemoPublicPagesWithoutSession(t *testing.T) {
 		require.Greater(t, manager, dev)
 		if path == "/" {
 			require.Contains(t, body, "Выберите роль")
+		}
+		if path == "/matrices" {
+			require.Contains(t, body, "/reports/new/"+matrixseed.MatrixID("backend").String())
 		}
 	}
 	require.Zero(t, store.userCalls)
@@ -204,16 +223,22 @@ func TestDemoSwitchSuccess(t *testing.T) {
 			require.Empty(t, page.Header().Values("Set-Cookie"), path)
 			body := page.Body.String()
 			if status != http.StatusNotFound {
+				require.Equal(t, 1, strings.Count(body, readOnlyNotice), path)
 				require.Equal(t, 1, strings.Count(body, `aria-pressed="true"`), path)
 				require.Contains(t, body, `aria-pressed="true">`+role.label+`</button>`, path)
 			}
 			return body
 		}
 		body := visit("/", http.StatusOK)
-		visit("/matrices", http.StatusOK)
+		library := visit("/matrices", http.StatusOK)
+		require.Contains(t, library, "Backend")
+		require.NotContains(t, library, "/reports/new/")
 		visit("/ui-kit", http.StatusOK)
 		visit("/matrices?after_id=bad", http.StatusBadRequest)
-		visit("/reports/new/"+uuid.NewString(), http.StatusOK)
+		start := visit("/reports/new/"+matrixseed.MatrixID("backend").String(), http.StatusOK)
+		require.Contains(t, start, "В деморежиме нельзя создать новый отчёт.")
+		require.NotContains(t, start, `name="current_level_id"`)
+		require.NotContains(t, start, "Открыть отчёт")
 		if role.key == "demo-dev" {
 			require.Contains(t, body, "Backend-разработчик")
 			require.Contains(t, body, "Самостоятельный")
@@ -222,7 +247,14 @@ func TestDemoSwitchSuccess(t *testing.T) {
 			require.NotContains(t, body, "Моя команда")
 			reportPath = "/reports/" + demoseed.TrackID("demo-dev", "backend").String() + "?" + reportQuery(reports.period)
 			require.Contains(t, html.UnescapeString(body), `href="`+reportPath+`"`)
-			visit(reportPath, http.StatusOK)
+			report := visit(reportPath, http.StatusOK)
+			require.Contains(t, report, `value="1" selected>Начальный`)
+			require.Contains(t, report, "Пример из проекта")
+			require.Regexp(t, `<select [^>]*name="score"[^>]* disabled`, report)
+			require.Regexp(t, `<textarea [^>]*name="comment"[^>]* readonly`, report)
+			require.NotContains(t, report, "hx-post=")
+			require.NotContains(t, report, "Сохранить")
+			require.NotContains(t, report, "Сохраняем…")
 		} else {
 			require.Contains(t, body, "Моя команда")
 			require.Contains(t, body, "Сотрудник QA")

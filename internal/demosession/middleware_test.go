@@ -21,6 +21,8 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	demoseed "github.com/Screener-masterskaya/Screener_backend/internal/demo/seed"
 )
 
 func TestDemoSessionPostgres(t *testing.T) {
@@ -205,6 +207,65 @@ func TestOptionalMiddleware(t *testing.T) {
 			require.Equal(t, tt.wantLookups, store.calls)
 			require.Empty(t, rec.Header().Values("Set-Cookie"))
 			require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+		})
+	}
+}
+
+func TestIsReadOnly(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		id   uuid.UUID
+		want bool
+	}{
+		{"demo developer", demoseed.UserID("demo-dev"), true},
+		{"demo manager", demoseed.UserID("demo-manager"), true},
+		{"regular user", uuid.New(), false},
+		{"no user", uuid.Nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tt.id != uuid.Nil {
+				ctx = context.WithValue(ctx, userIDKey{}, tt.id)
+			}
+			require.Equal(t, tt.want, IsReadOnly(ctx))
+		})
+	}
+}
+
+func TestRequireWritable(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		id         uuid.UUID
+		wantStatus int
+	}{
+		{"demo developer", demoseed.UserID("demo-dev"), http.StatusForbidden},
+		{"demo manager", demoseed.UserID("demo-manager"), http.StatusForbidden},
+		{"regular user", uuid.New(), http.StatusNoContent},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var forbiddenCalls, writeCalls int
+			onForbidden := func(w http.ResponseWriter, _ *http.Request) {
+				forbiddenCalls++
+				w.WriteHeader(http.StatusForbidden)
+			}
+			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeCalls++
+				w.WriteHeader(http.StatusNoContent)
+			})
+			ctx := context.WithValue(t.Context(), userIDKey{}, tt.id)
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/reports/new", nil)
+			rec := httptest.NewRecorder()
+			RequireWritable(onForbidden)(next).ServeHTTP(rec, req)
+
+			// A 403 alone doesn't prove the write handler was never called.
+			require.Equal(t, tt.wantStatus, rec.Code)
+			if tt.wantStatus == http.StatusForbidden {
+				require.Equal(t, 1, forbiddenCalls)
+				require.Zero(t, writeCalls)
+			} else {
+				require.Zero(t, forbiddenCalls)
+				require.Equal(t, 1, writeCalls)
+			}
 		})
 	}
 }

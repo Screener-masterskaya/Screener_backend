@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
+	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 )
 
 const assessmentRequestLimit = 1 << 20
@@ -29,14 +30,20 @@ type assessmentHandler struct {
 	userID func(context.Context) (uuid.UUID, bool)
 }
 
+// assessmentWriteForbidden возвращает ошибку 403 при попытке изменить демоданные.
+func assessmentWriteForbidden(w http.ResponseWriter, r *http.Request) {
+	writeAssessmentProblem(w, r, http.StatusForbidden, "demo_read_only", "demo users have read-only access")
+}
+
 // RegisterAssessmentRoutes mounts the report API under an owner identity supplied
 // by the caller's session middleware.
 func RegisterAssessmentRoutes(r chi.Router, store AssessmentStore, log *slog.Logger, userID func(context.Context) (uuid.UUID, bool)) {
 	h := assessmentHandler{store: store, log: log, userID: userID}
+	writable := r.With(demosession.RequireWritable(assessmentWriteForbidden))
 	r.Get("/api/v1/me/user-matrices", h.tracks)
-	r.Post("/api/v1/me/user-matrices", h.tracks)
+	writable.Post("/api/v1/me/user-matrices", h.tracks)
 	r.Get("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
-	r.Patch("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
+	writable.Patch("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
 }
 
 func (h assessmentHandler) tracks(w http.ResponseWriter, r *http.Request) {

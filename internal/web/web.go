@@ -76,6 +76,7 @@ type page struct {
 	Nav       []navLink
 	Data      any
 	DemoUsers []demoUserOption
+	ReadOnly  bool
 }
 
 // Handler renders the UI pages and serves static files.
@@ -212,6 +213,7 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, nam
 		Nav:       h.navFor(name),
 		Data:      data,
 		DemoUsers: h.demoUsersFor(r),
+		ReadOnly:  demosession.IsReadOnly(r.Context()),
 	})
 	if err != nil {
 		h.serverError(w, r, fmt.Errorf("render page %q: %w", name, err))
@@ -261,6 +263,7 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, err error)
 			Nav:       h.navFor(""),
 			Data:      data,
 			DemoUsers: h.demoUsersFor(r),
+			ReadOnly:  demosession.IsReadOnly(r.Context()),
 		}); err == nil {
 			writeHTML(w, http.StatusInternalServerError, &buf)
 			return
