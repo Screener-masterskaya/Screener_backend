@@ -29,6 +29,7 @@ import (
 	demoseed "github.com/Screener-masterskaya/Screener_backend/internal/demo/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	dictionaryseed "github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
+	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 	matrixpostgres "github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog/postgres"
 	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 )
@@ -105,7 +106,7 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
  INSERT INTO levels(matrix_version_id,key,name,position)
  SELECT id,'e1','E1',1 FROM v RETURNING matrix_version_id,id`).Scan(&version, &level)
 	require.NoError(t, err)
-	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool))
+	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()
@@ -119,10 +120,20 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
 	path := tracks + "/" + track.ID.String() + "/self-assessment?period=2026-Q4"
 	patch := map[string]any{"items": []assessment.Answer{}}
 	saved := requestReport(t, owner, http.MethodPatch, path, patch, 200)
+
+	profilePath := server.URL + "/api/v1/me/profile?track_id=" + track.ID.String() + "&period=2026-Q4"
+	require.JSONEq(t, `{"max_level":1,"groups":[]}`, string(requestReport(t, owner, http.MethodGet, profilePath, nil, 200)))
+	requestReport(t, other, http.MethodGet, profilePath, nil, 404)
+
 	require.JSONEq(t, "[]", string(requestReport(t, other, http.MethodGet, tracks, nil, 200)))
 	requestReport(t, other, http.MethodGet, path, nil, 404)
 	requestReport(t, other, http.MethodPatch, path, patch, 404)
 	require.JSONEq(t, string(saved), string(requestReport(t, owner, http.MethodGet, path, nil, 200)))
+
+	// The evidence API is mounted under the same demo session.
+	evidenceURL := server.URL + "/api/v1/evidence"
+	require.JSONEq(t, `{"items":[],"next_cursor":null}`, string(requestReport(t, owner, http.MethodGet, evidenceURL, nil, 200)))
+	requestReport(t, other, http.MethodGet, evidenceURL+"/"+uuid.NewString(), nil, 404)
 
 	// Clearing the jar starts a new session. The original owner and report survive.
 	owner.Jar, err = cookiejar.New(nil)
@@ -147,7 +158,7 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 	reader := matrixpostgres.New(pool)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	app, err := NewApp(&config.Config{DemoMode: true}, log, pool, nil, nil, reader,
-		demosession.NewPostgresStore(pool), assessment.NewRepository(pool))
+		demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()

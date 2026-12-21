@@ -31,6 +31,7 @@ func (h *Handler) reportRoutes(r chi.Router) {
 	r.Get("/reports/new/{matrixID}", h.newReport)
 	writable.Post("/reports/new/{matrixID}", h.newReport)
 	r.Get("/reports/{trackID}", h.showReport)
+	r.Get("/reports/{trackID}/profile", h.showProfile)
 	writable.Post("/reports/{trackID}/items/{requirementID}", h.saveReportItem)
 }
 

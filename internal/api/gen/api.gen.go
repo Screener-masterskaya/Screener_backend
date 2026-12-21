@@ -21,22 +21,22 @@ import (
 
 // Defines values for ContextEvidenceStatus.
 const (
-	Accepted  ContextEvidenceStatus = "accepted"
-	Edited    ContextEvidenceStatus = "edited"
-	Rejected  ContextEvidenceStatus = "rejected"
-	Suggested ContextEvidenceStatus = "suggested"
+	ContextEvidenceStatusAccepted  ContextEvidenceStatus = "accepted"
+	ContextEvidenceStatusEdited    ContextEvidenceStatus = "edited"
+	ContextEvidenceStatusRejected  ContextEvidenceStatus = "rejected"
+	ContextEvidenceStatusSuggested ContextEvidenceStatus = "suggested"
 )
 
 // Valid indicates whether the value is a known member of the ContextEvidenceStatus enum.
 func (e ContextEvidenceStatus) Valid() bool {
 	switch e {
-	case Accepted:
+	case ContextEvidenceStatusAccepted:
 		return true
-	case Edited:
+	case ContextEvidenceStatusEdited:
 		return true
-	case Rejected:
+	case ContextEvidenceStatusRejected:
 		return true
-	case Suggested:
+	case ContextEvidenceStatusSuggested:
 		return true
 	default:
 		return false
@@ -115,6 +115,30 @@ func (e EvidenceSource) Valid() bool {
 	case Manual:
 		return true
 	case Other:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvidenceStatus.
+const (
+	EvidenceStatusAccepted  EvidenceStatus = "accepted"
+	EvidenceStatusEdited    EvidenceStatus = "edited"
+	EvidenceStatusRejected  EvidenceStatus = "rejected"
+	EvidenceStatusSuggested EvidenceStatus = "suggested"
+)
+
+// Valid indicates whether the value is a known member of the EvidenceStatus enum.
+func (e EvidenceStatus) Valid() bool {
+	switch e {
+	case EvidenceStatusAccepted:
+		return true
+	case EvidenceStatusEdited:
+		return true
+	case EvidenceStatusRejected:
+		return true
+	case EvidenceStatusSuggested:
 		return true
 	default:
 		return false
@@ -465,6 +489,57 @@ type EvidenceBatchResponse_Items_Item struct {
 	union json.RawMessage
 }
 
+// EvidenceCreate Период - квартал period или пара period_from и period_to.
+type EvidenceCreate struct {
+	Description *string `json:"description"`
+
+	// ExternalId Стабильный идентификатор факта вида источник:ID, где префикс совпадает с source.
+	//
+	// Example: github:company/repo:pr:123
+	ExternalId *ExternalID         `json:"external_id,omitempty"`
+	FactTypeId UUID                `json:"fact_type_id"`
+	Links      []EvidenceLinkInput `json:"links"`
+
+	// Period Example: 2026-Q3
+	Period     *Quarter            `json:"period,omitempty"`
+	PeriodFrom *openapi_types.Date `json:"period_from,omitempty"`
+	PeriodTo   *openapi_types.Date `json:"period_to,omitempty"`
+
+	// Source По умолчанию manual.
+	Source    *EvidenceSource    `json:"source,omitempty"`
+	SourceUrl *NullableSourceURL `json:"source_url"`
+	Title     string             `json:"title"`
+}
+
+// EvidenceDecision defines model for EvidenceDecision.
+type EvidenceDecision struct {
+	// Reason Необязательная причина решения для аудита.
+	Reason *string `json:"reason,omitempty"`
+}
+
+// EvidenceLinkInput Связь с навыком, требованием трека или обоими. При обоих навык должен совпадать с
+// навыком требования. override_id и override_revision передаются вместе и только с требованием.
+type EvidenceLinkInput struct {
+	OverrideId       *NullableUUID     `json:"override_id"`
+	OverrideRevision *OverrideRevision `json:"override_revision"`
+	Reason           string            `json:"reason"`
+	RequirementId    *UUID             `json:"requirement_id,omitempty"`
+	SkillId          *UUID             `json:"skill_id,omitempty"`
+	UserMatrixId     *UUID             `json:"user_matrix_id,omitempty"`
+	union            json.RawMessage
+}
+
+// EvidenceLinkInput0 defines model for EvidenceLinkInput.0.
+type EvidenceLinkInput0 = any
+
+// EvidenceLinkInput1 defines model for EvidenceLinkInput.1.
+type EvidenceLinkInput1 = any
+
+// EvidenceLinksInput defines model for EvidenceLinksInput.
+type EvidenceLinksInput struct {
+	Links []EvidenceLinkInput `json:"links"`
+}
+
 // EvidenceMatchInput Для requirement_id передайте обе части редакции критерия. Оба null означают исходный критерий без личной правки.
 type EvidenceMatchInput struct {
 	Confidence       UnitInterval      `json:"confidence"`
@@ -493,8 +568,44 @@ type EvidencePage struct {
 	NextCursor *string           `json:"next_cursor"`
 }
 
+// EvidencePatch JSON Merge Patch. Отсутствующее поле не меняется, null очищает description и source_url.
+type EvidencePatch struct {
+	Description *string `json:"description"`
+	FactTypeId  *UUID   `json:"fact_type_id,omitempty"`
+
+	// Period Example: 2026-Q3
+	Period     *Quarter            `json:"period,omitempty"`
+	PeriodFrom *openapi_types.Date `json:"period_from,omitempty"`
+	PeriodTo   *openapi_types.Date `json:"period_to,omitempty"`
+	SourceUrl  *NullableSourceURL  `json:"source_url"`
+	Title      *string             `json:"title,omitempty"`
+}
+
+// EvidenceRequirementLink defines model for EvidenceRequirementLink.
+type EvidenceRequirementLink struct {
+	CreatedBy        UUID              `json:"created_by"`
+	CriterionText    string            `json:"criterion_text"`
+	MatchId          UUID              `json:"match_id"`
+	MatrixVersionId  UUID              `json:"matrix_version_id"`
+	OverrideId       *NullableUUID     `json:"override_id"`
+	OverrideRevision *OverrideRevision `json:"override_revision"`
+	RequirementId    UUID              `json:"requirement_id"`
+	SkillId          UUID              `json:"skill_id"`
+	UserMatrixId     UUID              `json:"user_matrix_id"`
+}
+
+// EvidenceSkillLink defines model for EvidenceSkillLink.
+type EvidenceSkillLink struct {
+	CreatedBy UUID `json:"created_by"`
+	MatchId   UUID `json:"match_id"`
+	SkillId   UUID `json:"skill_id"`
+}
+
 // EvidenceSource defines model for EvidenceSource.
 type EvidenceSource string
+
+// EvidenceStatus defines model for EvidenceStatus.
+type EvidenceStatus string
 
 // ExternalID Стабильный идентификатор факта вида источник:ID, где префикс совпадает с source.
 //
@@ -631,6 +742,35 @@ type NullableUUID = openapi_types.UUID
 // OverrideRevision defines model for OverrideRevision.
 type OverrideRevision = int
 
+// OwnerEvidence defines model for OwnerEvidence.
+type OwnerEvidence struct {
+	CreatedAt   time.Time             `json:"created_at"`
+	CreatedBy   UUID                  `json:"created_by"`
+	Description *string               `json:"description"`
+	ExternalId  *string               `json:"external_id"`
+	FactTypeId  UUID                  `json:"fact_type_id"`
+	Id          UUID                  `json:"id"`
+	Matches     []StoredEvidenceMatch `json:"matches"`
+
+	// Period Обозначение квартала при точном совпадении дат. Для произвольного периода null.
+	Period       *NullableQuarter          `json:"period"`
+	PeriodFrom   openapi_types.Date        `json:"period_from"`
+	PeriodTo     openapi_types.Date        `json:"period_to"`
+	Requirements []EvidenceRequirementLink `json:"requirements"`
+	Skills       []EvidenceSkillLink       `json:"skills"`
+	Source       EvidenceSource            `json:"source"`
+	SourceUrl    *NullableSourceURL        `json:"source_url"`
+	Status       EvidenceStatus            `json:"status"`
+	Title        string                    `json:"title"`
+	UpdatedAt    time.Time                 `json:"updated_at"`
+}
+
+// OwnerEvidencePage defines model for OwnerEvidencePage.
+type OwnerEvidencePage struct {
+	Items      []OwnerEvidence `json:"items"`
+	NextCursor *string         `json:"next_cursor"`
+}
+
 // PatchSkillCategoryInput defines model for PatchSkillCategoryInput.
 type PatchSkillCategoryInput struct {
 	Name string `json:"name"`
@@ -714,6 +854,23 @@ type SkillList struct {
 
 // SkillScope defines model for SkillScope.
 type SkillScope string
+
+// StoredEvidenceMatch Предложение связи. Не меняется при правке факта.
+type StoredEvidenceMatch struct {
+	// Confidence Только у предложения агента.
+	Confidence       *float32          `json:"confidence"`
+	CreatedAt        time.Time         `json:"created_at"`
+	CriterionText    *string           `json:"criterion_text"`
+	Id               UUID              `json:"id"`
+	MatrixVersionId  *NullableUUID     `json:"matrix_version_id"`
+	OverrideId       *NullableUUID     `json:"override_id"`
+	OverrideRevision *OverrideRevision `json:"override_revision"`
+	ProposedBy       UUID              `json:"proposed_by"`
+	Reason           string            `json:"reason"`
+	RequirementId    *NullableUUID     `json:"requirement_id"`
+	SkillId          *NullableUUID     `json:"skill_id"`
+	UserMatrixId     *NullableUUID     `json:"user_matrix_id"`
+}
 
 // StoredEvidenceResult defines model for StoredEvidenceResult.
 type StoredEvidenceResult struct {
@@ -954,6 +1111,209 @@ func (t EvidenceBatchResponse_Items_Item) MarshalJSON() ([]byte, error) {
 
 func (t *EvidenceBatchResponse_Items_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// adoptUnion reconciles EvidenceLinkInput's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *EvidenceLinkInput) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["reason"]; found {
+		var old, next string
+		unchanged := runtime.JSONUnmarshal(held["reason"], &old) == nil && reflect.DeepEqual(old, t.Reason)
+		current := reflect.ValueOf(t.Reason)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Reason = next
+		}
+	}
+}
+
+// AsEvidenceLinkInput0 returns the union data inside the EvidenceLinkInput as a EvidenceLinkInput0
+func (t EvidenceLinkInput) AsEvidenceLinkInput0() (EvidenceLinkInput0, error) {
+	var body EvidenceLinkInput0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEvidenceLinkInput0 overwrites any union data inside the EvidenceLinkInput as the provided EvidenceLinkInput0
+func (t *EvidenceLinkInput) FromEvidenceLinkInput0(v EvidenceLinkInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeEvidenceLinkInput0 performs a merge with any union data inside the EvidenceLinkInput, using the provided EvidenceLinkInput0
+func (t *EvidenceLinkInput) MergeEvidenceLinkInput0(v EvidenceLinkInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsEvidenceLinkInput1 returns the union data inside the EvidenceLinkInput as a EvidenceLinkInput1
+func (t EvidenceLinkInput) AsEvidenceLinkInput1() (EvidenceLinkInput1, error) {
+	var body EvidenceLinkInput1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEvidenceLinkInput1 overwrites any union data inside the EvidenceLinkInput as the provided EvidenceLinkInput1
+func (t *EvidenceLinkInput) FromEvidenceLinkInput1(v EvidenceLinkInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeEvidenceLinkInput1 performs a merge with any union data inside the EvidenceLinkInput, using the provided EvidenceLinkInput1
+func (t *EvidenceLinkInput) MergeEvidenceLinkInput1(v EvidenceLinkInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t EvidenceLinkInput) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.OverrideId != nil {
+		object["override_id"], err = runtime.JSONMarshal(t.OverrideId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'override_id': %w", err)
+		}
+	}
+
+	if t.OverrideRevision != nil {
+		object["override_revision"], err = runtime.JSONMarshal(t.OverrideRevision)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'override_revision': %w", err)
+		}
+	}
+
+	object["reason"], err = runtime.JSONMarshal(t.Reason)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'reason': %w", err)
+	}
+
+	if t.RequirementId != nil {
+		object["requirement_id"], err = runtime.JSONMarshal(t.RequirementId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'requirement_id': %w", err)
+		}
+	}
+
+	if t.SkillId != nil {
+		object["skill_id"], err = runtime.JSONMarshal(t.SkillId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'skill_id': %w", err)
+		}
+	}
+
+	if t.UserMatrixId != nil {
+		object["user_matrix_id"], err = runtime.JSONMarshal(t.UserMatrixId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'user_matrix_id': %w", err)
+		}
+	}
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *EvidenceLinkInput) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["override_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.OverrideId)
+		if err != nil {
+			return fmt.Errorf("error reading 'override_id': %w", err)
+		}
+	}
+
+	if raw, found := object["override_revision"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.OverrideRevision)
+		if err != nil {
+			return fmt.Errorf("error reading 'override_revision': %w", err)
+		}
+	}
+
+	if raw, found := object["reason"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Reason)
+		if err != nil {
+			return fmt.Errorf("error reading 'reason': %w", err)
+		}
+	}
+
+	if raw, found := object["requirement_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.RequirementId)
+		if err != nil {
+			return fmt.Errorf("error reading 'requirement_id': %w", err)
+		}
+	}
+
+	if raw, found := object["skill_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.SkillId)
+		if err != nil {
+			return fmt.Errorf("error reading 'skill_id': %w", err)
+		}
+	}
+
+	if raw, found := object["user_matrix_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.UserMatrixId)
+		if err != nil {
+			return fmt.Errorf("error reading 'user_matrix_id': %w", err)
+		}
+	}
+
 	return err
 }
 

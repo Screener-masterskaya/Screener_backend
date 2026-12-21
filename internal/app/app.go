@@ -35,7 +35,7 @@ type App struct {
 }
 
 // NewApp configures the HTTP server and checks db in /readyz.
-// Nil disables the corresponding metrics, dictionary API or matrix catalog.
+// Nil disables the corresponding metrics, dictionary API, matrix catalog, report or evidence API.
 // When the dictionary API is enabled, its write schemas are loaded at startup.
 func NewApp(
 	cfg *config.Config,
@@ -46,6 +46,7 @@ func NewApp(
 	matrixReader catalog.Reader,
 	demoStore demosession.Store,
 	assessmentStore web.AssessmentStore,
+	evidenceStore api.EvidenceStore,
 ) (*App, error) {
 	var writeSchemas api.DictionaryWriteSchemas
 	if dictionaryService != nil {
@@ -78,6 +79,9 @@ func NewApp(
 
 	if demoStore != nil && assessmentStore != nil {
 		api.RegisterAssessmentRoutes(handler.With(webOptions.HomeMiddleware), assessmentStore, log, demosession.UserID)
+	}
+	if demoStore != nil && evidenceStore != nil {
+		api.RegisterEvidenceRoutes(handler.With(webOptions.HomeMiddleware), evidenceStore, log, demosession.UserID)
 	}
 
 	srv := &http.Server{

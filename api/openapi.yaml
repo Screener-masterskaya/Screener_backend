@@ -35,6 +35,10 @@ tags:
     description: Библиотека опубликованных матриц
   - name: demo-reports
     description: Персональные отчёты. Без действующей cookie создаётся новый демо-владелец.
+  - name: evidence
+    description: |
+      Факты работы владельца (#59): создание, правка, решение по предложениям агента,
+      удаление непринятых предложений. Владелец определяется демо-сессией.
 paths:
   /api/v1/me/user-matrices:
     get:
@@ -419,6 +423,92 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '500':
           $ref: '#/components/responses/Internal'
+  /api/v1/me/profile:
+    get:
+      operationId: getCompetencyProfile
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      summary: Получить профиль компетенций за период
+      description: |
+        Владелец трека определяется по сессии. Укажите квартал period или
+        обе даты period_from и period_to включительно. При наличии черновика
+        используется он, иначе берётся последний отправленный отчёт за этот период.
+        До первого сохранения профиль строится по требованиям активных навыков
+        версии трека. Чтение профиля не создаёт отчёт.
+      parameters:
+        - name: track_id
+          in: query
+          required: true
+          description: Идентификатор пользовательского трека.
+          schema: {type: string, format: uuid}
+        - name: period
+          in: query
+          description: Квартал в формате YYYY-Qn. Исключает передачу дат.
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-Q[1-4]$'
+          example: '2026-Q4'
+        - name: period_from
+          in: query
+          description: Начало периода, если не указан квартал.
+          schema: {type: string, format: date}
+        - name: period_to
+          in: query
+          description: Конец периода, не раньше period_from.
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Профиль по группам компетенций в порядке матрицы.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [max_level, groups]
+                properties:
+                  max_level:
+                    type: integer
+                    description: Число уровней в версии матрицы трека, максимум шкалы графика.
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, current, target]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        current:
+                          type: number
+                          minimum: 0
+                          description: Среднее выставленных оценок с учётом нулей. Без оценок равно нулю.
+                        target:
+                          type: number
+                          minimum: 0
+                          description: Среднее порядковых номеров уровней всех требований группы, включая требования без оценки.
+              example:
+                max_level: 8
+                groups:
+                  - id: '550e8400-e29b-41d4-a716-446655440000'
+                    name: Базы данных
+                    current: 1.5
+                    target: 3
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Не удалось определить владельца сессии.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Трек не найден или принадлежит другому пользователю.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/Internal'
   /api/v1/me/growth-context:
     get:
       operationId: getGrowthContext
@@ -524,6 +614,235 @@ paths:
           $ref: '#/components/responses/AgentInternal'
         '503':
           $ref: '#/components/responses/AgentUnavailable'
+  /api/v1/evidence:
+    get:
+      operationId: listEvidence
+      summary: Список фактов владельца
+      description: Факты в порядке created_at DESC, id DESC. Курсор привязан к фильтрам.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      parameters:
+        - {name: skill_id, in: query, description: 'Факты с подтверждённой связью с навыком, напрямую или через его требование.', schema: {type: string, format: uuid}}
+        - {name: status, in: query, description: 'Один или несколько статусов через запятую.', schema: {type: string, example: 'suggested'}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, default: 50}, description: 'Больше 200 урезается до 200.'}
+        - {name: cursor, in: query, description: 'next_cursor предыдущей страницы.', schema: {type: string}}
+      responses:
+        '200':
+          description: Страница фактов
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidencePage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: createEvidence
+      summary: Создание факта вручную
+      description: |
+        Ручной факт сразу получает статус accepted, каждая связь сохраняется как предложение
+        владельца без confidence и сразу подтверждается. Если факт с тем же external_id
+        уже есть, он возвращается без изменений с кодом 200.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        description: Факт и хотя бы одна связь.
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EvidenceCreate'}
+      responses:
+        '201':
+          description: Факт создан
+          headers:
+            Location: {schema: {type: string}, description: 'Путь созданного факта'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '200':
+          description: Факт с таким external_id уже есть
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/evidence/{id}:
+    parameters:
+      - {name: id, in: path, required: true, description: 'ID факта.', schema: {type: string, format: uuid}}
+    get:
+      operationId: getEvidence
+      summary: Факт с предложениями и связями
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '200':
+          description: Факт
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '500': {$ref: '#/components/responses/Internal'}
+    patch:
+      operationId: editEvidence
+      summary: Правка факта
+      description: |
+        JSON Merge Patch: присланные поля заменяют прежние. Для suggested означает
+        «принять с правкой» и подтверждает предложения. user_id, source и external_id не меняются.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        description: Изменяемые поля факта.
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/EvidencePatch'}
+          application/json:
+            schema: {$ref: '#/components/schemas/EvidencePatch'}
+      responses:
+        '200':
+          description: Факт после правки
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '409': {description: 'Правка недоступна из текущего статуса, например rejected (conflict).'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      operationId: deleteEvidence
+      summary: Удаление непринятого предложения
+      description: |
+        Удалить можно только suggested. Остальные статусы только отзываются в rejected.
+        Удаление освобождает external_id, поэтому следующий импорт агента вернёт тот же факт.
+        Чтобы предложение не возвращалось, его нужно отклонить (reject), а не удалять.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '204': {description: Факт удалён}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '409': {description: 'Факт не suggested; вместо удаления его можно отозвать (conflict).'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/evidence/{id}/accept:
+    parameters:
+      - {name: id, in: path, required: true, description: 'ID факта.', schema: {type: string, format: uuid}}
+    post:
+      operationId: acceptEvidence
+      summary: Принять предложение
+      description: suggested -> accepted, предложения факта подтверждаются в связи.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '200':
+          description: Факт после принятия
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '409': {description: 'Факт не suggested (conflict).'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/evidence/{id}/reject:
+    parameters:
+      - {name: id, in: path, required: true, description: 'ID факта.', schema: {type: string, format: uuid}}
+    post:
+      operationId: rejectEvidence
+      summary: Отклонить предложение
+      description: |
+        suggested -> rejected. Состояние конечное. Отклонённый факт держит свой external_id,
+        поэтому повторный импорт агента его не вернёт: так стоит убирать мусорные предложения.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        description: Необязательная причина решения.
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EvidenceDecision'}
+      responses:
+        '200':
+          description: Факт после решения
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '409': {description: 'Факт не suggested (conflict).'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/evidence/{id}/withdraw:
+    parameters:
+      - {name: id, in: path, required: true, description: 'ID факта.', schema: {type: string, format: uuid}}
+    post:
+      operationId: withdrawEvidence
+      summary: Отозвать принятый факт
+      description: accepted или edited -> rejected. Состояние конечное, история и аудит остаются.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        description: Необязательная причина решения.
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EvidenceDecision'}
+      responses:
+        '200':
+          description: Факт после решения
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '409': {description: 'Факт не accepted и не edited (conflict).'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/evidence/{id}/links:
+    parameters:
+      - {name: id, in: path, required: true, description: 'ID факта.', schema: {type: string, format: uuid}}
+    post:
+      operationId: addEvidenceLinks
+      summary: Добавить связи к принятому факту
+      description: Каждая связь сохраняется как предложение владельца и сразу подтверждается. Существующая связь не дублируется.
+      tags: [evidence]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        description: Новые связи факта.
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EvidenceLinksInput'}
+      responses:
+        '200':
+          description: Факт со связями
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerEvidence'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {description: 'Факта нет или он чужой (not_found).'}
+        '409': {description: 'Факт suggested или rejected (conflict).'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/evidence/batch:
     post:
       operationId: importEvidenceBatch
@@ -931,6 +1250,146 @@ components:
         matrix_version_id: {"type":"string","format":"uuid"}
         current_level_id: {"type":"string","format":"uuid"}
         target_level_id: {"type":"string","format":"uuid"}
+    EvidenceStatus:
+      type: string
+      enum: [suggested, accepted, edited, rejected]
+    EvidenceLinkInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Связь с навыком, требованием трека или обоими. При обоих навык должен совпадать с
+        навыком требования. override_id и override_revision передаются вместе и только с требованием.
+      required: [reason]
+      anyOf:
+        - required: [skill_id]
+        - required: [requirement_id, user_matrix_id]
+      properties:
+        skill_id: {$ref: '#/components/schemas/UUID'}
+        requirement_id: {$ref: '#/components/schemas/UUID'}
+        user_matrix_id: {$ref: '#/components/schemas/UUID'}
+        override_id: {$ref: '#/components/schemas/NullableUUID'}
+        override_revision: {$ref: '#/components/schemas/OverrideRevision'}
+        reason: {type: string, minLength: 1}
+    EvidenceCreate:
+      type: object
+      additionalProperties: false
+      description: Период - квартал period или пара period_from и period_to.
+      required: [title, fact_type_id, links]
+      properties:
+        title: {type: string, minLength: 1}
+        description: {type: string, nullable: true}
+        fact_type_id: {$ref: '#/components/schemas/UUID'}
+        period: {$ref: '#/components/schemas/Quarter'}
+        period_from: {type: string, format: date}
+        period_to: {type: string, format: date}
+        source:
+          description: По умолчанию manual.
+          allOf:
+            - $ref: '#/components/schemas/EvidenceSource'
+        source_url: {$ref: '#/components/schemas/NullableSourceURL'}
+        external_id: {$ref: '#/components/schemas/ExternalID'}
+        links:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/EvidenceLinkInput'}
+    EvidencePatch:
+      type: object
+      additionalProperties: false
+      description: JSON Merge Patch. Отсутствующее поле не меняется, null очищает description и source_url.
+      properties:
+        title: {type: string, minLength: 1}
+        description: {type: string, nullable: true}
+        fact_type_id: {$ref: '#/components/schemas/UUID'}
+        period: {$ref: '#/components/schemas/Quarter'}
+        period_from: {type: string, format: date}
+        period_to: {type: string, format: date}
+        source_url: {$ref: '#/components/schemas/NullableSourceURL'}
+    EvidenceDecision:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, description: Необязательная причина решения для аудита.}
+    EvidenceLinksInput:
+      type: object
+      additionalProperties: false
+      required: [links]
+      properties:
+        links:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/EvidenceLinkInput'}
+    StoredEvidenceMatch:
+      type: object
+      description: Предложение связи. Не меняется при правке факта.
+      required: [id, skill_id, requirement_id, user_matrix_id, matrix_version_id, criterion_text, override_id, override_revision, confidence, reason, proposed_by, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        skill_id: {$ref: '#/components/schemas/NullableUUID'}
+        requirement_id: {$ref: '#/components/schemas/NullableUUID'}
+        user_matrix_id: {$ref: '#/components/schemas/NullableUUID'}
+        matrix_version_id: {$ref: '#/components/schemas/NullableUUID'}
+        criterion_text: {type: string, nullable: true}
+        override_id: {$ref: '#/components/schemas/NullableUUID'}
+        override_revision: {$ref: '#/components/schemas/OverrideRevision'}
+        confidence: {type: number, minimum: 0, maximum: 1, nullable: true, description: 'Только у предложения агента.'}
+        reason: {type: string}
+        proposed_by: {$ref: '#/components/schemas/UUID'}
+        created_at: {type: string, format: date-time}
+    EvidenceSkillLink:
+      type: object
+      required: [skill_id, match_id, created_by]
+      properties:
+        skill_id: {$ref: '#/components/schemas/UUID'}
+        match_id: {$ref: '#/components/schemas/UUID'}
+        created_by: {$ref: '#/components/schemas/UUID'}
+    EvidenceRequirementLink:
+      type: object
+      required: [requirement_id, user_matrix_id, matrix_version_id, skill_id, criterion_text, override_id, override_revision, match_id, created_by]
+      properties:
+        requirement_id: {$ref: '#/components/schemas/UUID'}
+        user_matrix_id: {$ref: '#/components/schemas/UUID'}
+        matrix_version_id: {$ref: '#/components/schemas/UUID'}
+        skill_id: {$ref: '#/components/schemas/UUID'}
+        criterion_text: {type: string}
+        override_id: {$ref: '#/components/schemas/NullableUUID'}
+        override_revision: {$ref: '#/components/schemas/OverrideRevision'}
+        match_id: {$ref: '#/components/schemas/UUID'}
+        created_by: {$ref: '#/components/schemas/UUID'}
+    OwnerEvidence:
+      type: object
+      required: [id, title, description, fact_type_id, period, period_from, period_to, source, source_url, external_id, status, created_by, created_at, updated_at, matches, skills, requirements]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        title: {type: string}
+        description: {type: string, nullable: true}
+        fact_type_id: {$ref: '#/components/schemas/UUID'}
+        period: {$ref: '#/components/schemas/NullableQuarter'}
+        period_from: {type: string, format: date}
+        period_to: {type: string, format: date}
+        source: {$ref: '#/components/schemas/EvidenceSource'}
+        source_url: {$ref: '#/components/schemas/NullableSourceURL'}
+        external_id: {type: string, nullable: true}
+        status: {$ref: '#/components/schemas/EvidenceStatus'}
+        created_by: {$ref: '#/components/schemas/UUID'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        matches:
+          type: array
+          items: {$ref: '#/components/schemas/StoredEvidenceMatch'}
+        skills:
+          type: array
+          items: {$ref: '#/components/schemas/EvidenceSkillLink'}
+        requirements:
+          type: array
+          items: {$ref: '#/components/schemas/EvidenceRequirementLink'}
+    OwnerEvidencePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/OwnerEvidence'}
+        next_cursor: {type: string, nullable: true}
     DemoTrack:
       type: object
       required: [id, matrix_version_id, current_level_id, target_level_id]

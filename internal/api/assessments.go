@@ -21,6 +21,7 @@ type AssessmentStore interface {
 	CreateTrack(context.Context, uuid.UUID, assessment.Track) (assessment.Track, error)
 	ListTracks(context.Context, uuid.UUID) ([]assessment.Track, error)
 	Get(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error)
+	GetForProfile(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error)
 	Save(context.Context, uuid.UUID, uuid.UUID, assessment.Period, []assessment.Answer) (assessment.Report, error)
 }
 
@@ -40,6 +41,7 @@ func assessmentWriteForbidden(w http.ResponseWriter, r *http.Request) {
 func RegisterAssessmentRoutes(r chi.Router, store AssessmentStore, log *slog.Logger, userID func(context.Context) (uuid.UUID, bool)) {
 	h := assessmentHandler{store: store, log: log, userID: userID}
 	writable := r.With(demosession.RequireWritable(assessmentWriteForbidden))
+	r.Get("/api/v1/me/profile", h.profile)
 	r.Get("/api/v1/me/user-matrices", h.tracks)
 	writable.Post("/api/v1/me/user-matrices", h.tracks)
 	r.Get("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
