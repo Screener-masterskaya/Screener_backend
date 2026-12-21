@@ -127,6 +127,12 @@ func (f fixture) manual(title string, links ...LinkInput) NewEvidence {
 	}
 }
 
+func (f fixture) manualWithExternalID(title, source, externalID string) NewEvidence {
+	n := f.manual(title)
+	n.Source, n.ExternalID = source, &externalID
+	return n
+}
+
 func (f fixture) manualFor(title string, links ...LinkInput) NewEvidence {
 	n := f.manual(title, links...)
 	n.ExternalID = nil
@@ -463,6 +469,27 @@ func TestRepository(t *testing.T) {
 		assert.Equal(t, "evidence.delete", a[0].Action)
 		assert.Equal(t, &f.owner, a[0].Actor)
 		assert.Equal(t, change{From: "suggested", To: nil}, a[0].Changes["status"])
+	})
+
+	t.Run("deleting frees external_id, rejecting keeps it", func(t *testing.T) {
+		// Review of #69: an agent's junk should be rejected, not deleted, or the next
+		// import brings it back. The import is a separate task, so a manual create with
+		// the same external_id stands in for it here.
+		deleted := insertSuggested(t, pool, f, "comes-back")
+		require.NoError(t, repo.Delete(ctx, f.owner, deleted))
+		again, created, err := repo.Create(ctx, f.owner, f.manualWithExternalID("comes-back", "ai_import", "ai_import:comes-back"))
+		require.NoError(t, err)
+		assert.True(t, created, "a deleted suggestion leaves its external_id free")
+		assert.NotEqual(t, deleted, again.ID)
+
+		rejected := insertSuggested(t, pool, f, "stays-away")
+		_, err = repo.Reject(ctx, f.owner, rejected, "мусор")
+		require.NoError(t, err)
+		dup, created, err := repo.Create(ctx, f.owner, f.manualWithExternalID("stays-away", "ai_import", "ai_import:stays-away"))
+		require.NoError(t, err)
+		assert.False(t, created, "a rejected suggestion keeps its external_id")
+		assert.Equal(t, rejected, dup.ID)
+		assert.Equal(t, StatusRejected, dup.Status)
 	})
 
 	t.Run("accepted, edited and rejected facts are never deleted", func(t *testing.T) {

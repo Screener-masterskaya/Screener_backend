@@ -253,6 +253,10 @@ func (r *Repository) AddLinks(ctx context.Context, userID, id uuid.UUID, links [
 
 // Delete removes a suggested fact with its matches. Other statuses are never
 // deleted, only withdrawn: history and audit stay. The audit record survives the fact.
+//
+// Deleting frees the fact's external_id, so the agent's next import brings the same
+// fact back. To get rid of an agent's junk for good, reject it instead: a rejected
+// fact keeps its external_id and a repeated import returns it as a duplicate.
 func (r *Repository) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		cur, err := load(ctx, tx, userID, id, true)

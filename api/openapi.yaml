@@ -721,7 +721,10 @@ paths:
     delete:
       operationId: deleteEvidence
       summary: Удаление непринятого предложения
-      description: Удалить можно только suggested. Остальные статусы только отзываются в rejected.
+      description: |
+        Удалить можно только suggested. Остальные статусы только отзываются в rejected.
+        Удаление освобождает external_id, поэтому следующий импорт агента вернёт тот же факт.
+        Чтобы предложение не возвращалось, его нужно отклонить (reject), а не удалять.
       tags: [evidence]
       security:
         - {}
@@ -759,7 +762,9 @@ paths:
     post:
       operationId: rejectEvidence
       summary: Отклонить предложение
-      description: suggested -> rejected. Состояние конечное.
+      description: |
+        suggested -> rejected. Состояние конечное. Отклонённый факт держит свой external_id,
+        поэтому повторный импорт агента его не вернёт: так стоит убирать мусорные предложения.
       tags: [evidence]
       security:
         - {}
