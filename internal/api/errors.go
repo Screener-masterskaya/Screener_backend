@@ -191,6 +191,16 @@ func writeProblem(w http.ResponseWriter, r *http.Request, problem *problemError)
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// demoWriteForbidden возвращает ошибку 403 при попытке изменить демоданные.
+func demoWriteForbidden(w http.ResponseWriter, r *http.Request) {
+	writeProblem(w, r, &problemError{
+		status: http.StatusForbidden,
+		title:  http.StatusText(http.StatusForbidden),
+		code:   "demo_read_only",
+		detail: "demo users have read-only access",
+	})
+}
+
 // problemType строит URI типа проблемы из стабильного кода.
 func problemType(code string) string {
 	return "/problems/" + strings.ReplaceAll(code, "_", "-")

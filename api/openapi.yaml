@@ -668,6 +668,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '422': {$ref: '#/components/responses/Unprocessable'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -715,6 +716,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Правка недоступна из текущего статуса, например rejected (conflict).'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
@@ -734,6 +736,7 @@ paths:
       responses:
         '204': {description: Факт удалён}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не suggested; вместо удаления его можно отозвать (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -755,6 +758,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не suggested (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -784,6 +788,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не suggested (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -811,6 +816,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не accepted и не edited (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -838,6 +844,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт suggested или rejected (conflict).'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}

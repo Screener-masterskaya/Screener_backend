@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,10 +87,19 @@ func requestReport(t *testing.T, client *http.Client, method, endpoint string, i
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.Equal(t, status, resp.StatusCode, "%s %s: %s", method, req.URL.Path, data)
-	if status == http.StatusForbidden && contentType == "application/json" {
+	if status == http.StatusForbidden && strings.HasPrefix(req.URL.Path, "/api/") {
 		require.Equal(t, "application/problem+json", resp.Header.Get("Content-Type"))
 	}
 	return data
+}
+
+func requireDemoWriteForbidden(t *testing.T, client *http.Client, method, endpoint string, input any) {
+	t.Helper()
+	body := requestReport(t, client, method, endpoint, input, http.StatusForbidden)
+	var problem gen.Problem
+	require.NoError(t, json.Unmarshal(body, &problem))
+	require.Equal(t, http.StatusForbidden, problem.Status)
+	require.Equal(t, "demo_read_only", problem.Code)
 }
 
 func TestDemoBrowserReportOwnership(t *testing.T) {
@@ -176,6 +186,10 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 		require.Equal(t, "screener_demo", cookies[0].Name)
 		return client
 	}
+	t.Run("evidence", func(t *testing.T) {
+		testDemoEvidenceReadOnly(t, pool, server.URL+"/api/v1/evidence", visitAs)
+	})
+
 	observer := visitAs(t, "demo-dev")
 	tracks := server.URL + "/api/v1/me/user-matrices"
 	trackID := demoseed.TrackID("demo-dev", "backend")
@@ -229,19 +243,8 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 			} else {
 				requestReport(t, client, http.MethodGet, path, nil, http.StatusNotFound)
 			}
-			for _, op := range []struct {
-				method, endpoint string
-				input            any
-			}{
-				{http.MethodPost, tracks, create},
-				{http.MethodPatch, path, patch},
-			} {
-				body := requestReport(t, client, op.method, op.endpoint, op.input, http.StatusForbidden)
-				var problem gen.Problem
-				require.NoError(t, json.Unmarshal(body, &problem))
-				require.Equal(t, http.StatusForbidden, problem.Status)
-				require.Equal(t, "demo_read_only", problem.Code)
-			}
+			requireDemoWriteForbidden(t, client, http.MethodPost, tracks, create)
+			requireDemoWriteForbidden(t, client, http.MethodPatch, path, patch)
 
 			requestReport(t, client, http.MethodPost, createURL, createForm, http.StatusForbidden)
 			requestReport(t, client, http.MethodPost, saveURL, saveForm, http.StatusForbidden)
@@ -265,4 +268,77 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 		require.NotRegexp(t, `<select [^>]* disabled`, page)
 		require.NotRegexp(t, `<textarea [^>]* readonly`, page)
 	})
+}
+
+func testDemoEvidenceReadOnly(t *testing.T, pool *pgxpool.Pool, base string, visitAs func(*testing.T, string) *http.Client) {
+	var factTypeID, skillID uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT id FROM fact_types WHERE key = 'code-review'`).Scan(&factTypeID))
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT id FROM skills WHERE key = 'code-review' AND scope = 'system'`).Scan(&skillID))
+	links := []map[string]any{{"skill_id": skillID, "reason": "Проверка запрета записи"}}
+	createEvidence := map[string]any{
+		"title": "Проверка создания факта", "fact_type_id": factTypeID,
+		"period": "2026-Q4", "source": "manual", "links": links,
+	}
+
+	t.Run("regular visitor can create and read evidence", func(t *testing.T) {
+		guest := newReportBrowser(t)
+		body := requestReport(t, guest, http.MethodPost, base, createEvidence, http.StatusCreated)
+		var created gen.OwnerEvidence
+		require.NoError(t, json.Unmarshal(body, &created))
+		require.NotEqual(t, uuid.Nil, created.Id)
+		require.Equal(t, createEvidence["title"], created.Title)
+		require.Len(t, created.Skills, 1)
+		require.Equal(t, skillID, created.Skills[0].SkillId)
+		saved := requestReport(t, guest, http.MethodGet, base+"/"+created.Id.String(), nil, http.StatusOK)
+		require.JSONEq(t, string(body), string(saved))
+	})
+
+	for _, role := range []string{"demo-dev", "demo-manager"} {
+		t.Run(role, func(t *testing.T) {
+			client := visitAs(t, role)
+			// Give each role its own facts in the states required by the write operations.
+			seedFact := func(status evidence.Status) string {
+				t.Helper()
+				var id uuid.UUID
+				require.NoError(t, pool.QueryRow(t.Context(), `
+					INSERT INTO evidence (user_id, created_by, title, fact_type_id, period_from, period_to, source, status)
+					VALUES ($1, $1, $2, $3, '2026-10-01', '2026-12-31', 'ai_import', $4) RETURNING id`,
+					demoseed.UserID(role), role+" "+string(status), factTypeID, status).Scan(&id))
+				return base + "/" + id.String()
+			}
+			suggested := seedFact(evidence.StatusSuggested)
+			accepted := seedFact(evidence.StatusAccepted)
+			before := requestReport(t, client, http.MethodGet, base, nil, http.StatusOK)
+			var page gen.OwnerEvidencePage
+			require.NoError(t, json.Unmarshal(before, &page))
+			for _, endpoint := range []string{suggested, accepted} {
+				body := requestReport(t, client, http.MethodGet, endpoint, nil, http.StatusOK)
+				var fact gen.OwnerEvidence
+				require.NoError(t, json.Unmarshal(body, &fact))
+				require.Equal(t, endpoint, base+"/"+fact.Id.String())
+				require.Contains(t, page.Items, fact)
+			}
+
+			for _, op := range []struct {
+				name, method, endpoint string
+				input                  any
+			}{
+				{"create", http.MethodPost, base, createEvidence},
+				{"edit", http.MethodPatch, accepted, map[string]string{"title": "Изменённый факт"}},
+				{"delete", http.MethodDelete, suggested, nil},
+				{"accept", http.MethodPost, suggested + "/accept", nil},
+				{"reject", http.MethodPost, suggested + "/reject", map[string]string{"reason": "Отклонить"}},
+				{"withdraw", http.MethodPost, accepted + "/withdraw", map[string]string{"reason": "Отозвать"}},
+				{"add links", http.MethodPost, accepted + "/links", map[string]any{"links": links}},
+			} {
+				t.Run(op.name, func(t *testing.T) {
+					requireDemoWriteForbidden(t, client, op.method, op.endpoint, op.input)
+				})
+			}
+
+			// A second visitor selecting the same role must see the original facts and links.
+			after := requestReport(t, visitAs(t, role), http.MethodGet, base, nil, http.StatusOK)
+			require.JSONEq(t, string(before), string(after))
+		})
+	}
 }
