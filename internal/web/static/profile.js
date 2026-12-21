@@ -24,7 +24,7 @@
         return lines;
     }
 
-    function draw({ maxLevel, groups }) {
+    function draw({ max_level: maxLevel, groups }) {
         if (!Number.isInteger(maxLevel) || maxLevel < 1 || !Array.isArray(groups) ||
             !groups.every(group => group && typeof group.name === "string" && group.name.trim() &&
                 validValue(group.current, maxLevel) && validValue(group.target, maxLevel))) {
