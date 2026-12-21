@@ -120,6 +120,7 @@ CREATE INDEX evidence_skill_skill_id_idx ON evidence_skill (skill_id);
 -- Подтверждённая связь факта с требованием конкретной версии в треке пользователя.
 -- skill_id - навык требования, по нему работает фильтр списка.
 CREATE TABLE evidence_requirement (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
     evidence_id uuid NOT NULL,
     requirement_id uuid NOT NULL,
     matrix_version_id uuid NOT NULL,
@@ -131,7 +132,11 @@ CREATE TABLE evidence_requirement (
     match_id uuid NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT evidence_requirement_pkey PRIMARY KEY (evidence_id, requirement_id),
+    -- Уникальность по ER-модели: другой трек или новая ревизия личной правки дают отдельное
+    -- подтверждение, повтор того же возвращает существующее. NULLS NOT DISTINCT: исходный
+    -- критерий (обе части правки NULL) тоже не дублируется.
+    CONSTRAINT evidence_requirement_link_unique UNIQUE NULLS NOT DISTINCT
+        (evidence_id, user_matrix_id, requirement_id, override_id, override_revision),
     CONSTRAINT evidence_requirement_criterion_not_empty CHECK (criterion_text <> ''),
     CONSTRAINT evidence_requirement_override_pair CHECK ((override_id IS NULL) = (override_revision IS NULL)),
     CONSTRAINT evidence_requirement_override_revision_positive CHECK (override_revision IS NULL OR override_revision >= 1),

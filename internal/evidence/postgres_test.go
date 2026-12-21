@@ -298,6 +298,45 @@ func TestRepository(t *testing.T) {
 		assert.Equal(t, ptr(3), ev.Requirements[0].OverrideRevision)
 	})
 
+	t.Run("a requirement link is unique per track and override revision", func(t *testing.T) {
+		// ER model: UNIQUE NULLS NOT DISTINCT (evidence_id, user_matrix_id, requirement_id,
+		// override_id, override_revision). Another track or a new revision is a separate link.
+		secondTrack := uuid.New()
+		_, err := pool.Exec(ctx, `
+			INSERT INTO user_matrices (id, user_id, matrix_version_id, current_level_id, target_level_id)
+			SELECT $1, user_id, matrix_version_id, current_level_id, target_level_id FROM user_matrices WHERE id = $2`,
+			secondTrack, f.ownerTrack)
+		require.NoError(t, err)
+
+		viaTrack := func(track uuid.UUID) LinkInput {
+			return LinkInput{RequirementID: ptr(f.sqlReq), TrackID: ptr(track), Reason: "r"}
+		}
+		withRevision := func(override uuid.UUID, rev int) LinkInput {
+			l := viaTrack(f.ownerTrack)
+			l.OverrideID, l.OverrideRevision = &override, &rev
+			return l
+		}
+
+		ev, _, err := repo.Create(ctx, f.owner, f.manualFor("per-track", viaTrack(f.ownerTrack), viaTrack(secondTrack)))
+		require.NoError(t, err)
+		assert.Len(t, ev.Requirements, 2, "the same requirement in two tracks is two links")
+
+		ev, err = repo.AddLinks(ctx, f.owner, ev.ID, []LinkInput{viaTrack(f.ownerTrack)})
+		require.NoError(t, err)
+		assert.Len(t, ev.Requirements, 2, "the original criterion is not duplicated (NULLS NOT DISTINCT)")
+
+		override := uuid.New()
+		ev, err = repo.AddLinks(ctx, f.owner, ev.ID, []LinkInput{withRevision(override, 1)})
+		require.NoError(t, err)
+		assert.Len(t, ev.Requirements, 3, "an edited criterion is a separate link")
+		ev, err = repo.AddLinks(ctx, f.owner, ev.ID, []LinkInput{withRevision(override, 2)})
+		require.NoError(t, err)
+		assert.Len(t, ev.Requirements, 4, "a new revision is a separate link")
+		ev, err = repo.AddLinks(ctx, f.owner, ev.ID, []LinkInput{withRevision(override, 2)})
+		require.NoError(t, err)
+		assert.Len(t, ev.Requirements, 4, "the same revision is reused")
+	})
+
 	t.Run("accepting a suggestion creates the link, a repeat reuses it", func(t *testing.T) {
 		id := insertSuggested(t, pool, f, "suggest-accept")
 		before, err := repo.Get(ctx, f.owner, id)

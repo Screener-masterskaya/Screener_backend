@@ -425,7 +425,7 @@ func confirmMatches(ctx context.Context, tx pgx.Tx, evidenceID, actorID uuid.UUI
 		JOIN matrix_skills ms ON ms.matrix_version_id = r.matrix_version_id AND ms.id = r.matrix_skill_id
 		WHERE m.evidence_id = $1 AND m.requirement_id IS NOT NULL AND ($2::uuid[] IS NULL OR m.id = ANY($2))
 		ORDER BY m.created_at, m.id
-		ON CONFLICT (evidence_id, requirement_id) DO NOTHING`, evidenceID, matchIDs, actorID)
+		ON CONFLICT ON CONSTRAINT evidence_requirement_link_unique DO NOTHING`, evidenceID, matchIDs, actorID)
 	return mapError(err)
 }
 
@@ -531,7 +531,7 @@ func attachLinks(ctx context.Context, q querier, items []Evidence) error {
 	return collect(`
 		SELECT evidence_id, requirement_id, user_matrix_id, matrix_version_id, skill_id, criterion_text,
 		       override_id, override_revision, match_id, created_by
-		FROM evidence_requirement WHERE evidence_id = ANY($1) ORDER BY created_at, requirement_id`,
+		FROM evidence_requirement WHERE evidence_id = ANY($1) ORDER BY created_at, id`,
 		func(row pgx.CollectableRow) error {
 			var evidenceID uuid.UUID
 			var l RequirementLink
