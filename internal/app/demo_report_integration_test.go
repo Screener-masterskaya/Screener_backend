@@ -268,6 +268,9 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 		require.NotRegexp(t, `<select [^>]* disabled`, page)
 		require.NotRegexp(t, `<textarea [^>]* readonly`, page)
 	})
+	t.Run("manager team", func(t *testing.T) {
+		testManagerTeam(t, pool, server.URL, visitAs)
+	})
 }
 
 func testDemoEvidenceReadOnly(t *testing.T, pool *pgxpool.Pool, base string, visitAs func(*testing.T, string) *http.Client) {

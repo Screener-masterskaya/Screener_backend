@@ -18,19 +18,10 @@
   {{template "empty-state" dict "Title" "Выберите роль в шапке" "Text" "Программист видит свой отчёт по навыкам. Руководитель видит состав команды и количество активных матриц у каждого сотрудника."}}
 </section>
 {{else}}
-{{with .Data.Team}}
+{{if .Data.ShowTeam}}
 <section class="mt-8">
-  <h2 class="mb-3 text-lg font-semibold">Моя команда · {{len .}}</h2>
-  <div class="card overflow-x-auto p-0 sm:p-0">
-    <table class="table">
-      <thead><tr><th scope="col">Сотрудник</th><th scope="col">Активные матрицы</th></tr></thead>
-      <tbody>
-      {{range .}}
-        <tr><td>{{.Name}}</td><td>{{.ActiveTracks}}</td></tr>
-      {{end}}
-      </tbody>
-    </table>
-  </div>
+  <h2 class="mb-3 text-lg font-semibold"><a href="/manager/team">Моя команда · {{len .Data.Team}}</a></h2>
+  {{template "team-table" .Data.Team}}
 </section>
 {{end}}
 <section class="mt-8">

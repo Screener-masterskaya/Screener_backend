@@ -100,7 +100,13 @@ func (s *Repository) Save(ctx context.Context, userID, trackID uuid.UUID, period
 		}
 		for _, answer := range answers {
 			result, err := tx.Exec(ctx, `
-				UPDATE assessment_items SET score = $3, comment = $4
+				UPDATE assessment_items
+				SET score = $3, comment = $4,
+					scored_at = CASE
+						WHEN $3::integer IS NULL THEN NULL
+						WHEN score IS DISTINCT FROM $3 THEN statement_timestamp()
+						ELSE scored_at
+					END
 				WHERE assessment_id = $1 AND requirement_id = $2`,
 				draftID, answer.RequirementID, answer.Score, answer.Comment)
 			if err != nil {

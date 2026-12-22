@@ -689,6 +689,20 @@ type InvalidEvidenceResult struct {
 // InvalidEvidenceResultStatus defines model for InvalidEvidenceResult.Status.
 type InvalidEvidenceResultStatus string
 
+// ManagerTeamMember defines model for ManagerTeamMember.
+type ManagerTeamMember struct {
+	DisplayName      string             `json:"display_name"`
+	LastAssessmentAt *time.Time         `json:"last_assessment_at"`
+	ReportFilled     bool               `json:"report_filled"`
+	UserId           openapi_types.UUID `json:"user_id"`
+}
+
+// ManagerTeamPage defines model for ManagerTeamPage.
+type ManagerTeamPage struct {
+	Items      []ManagerTeamMember `json:"items"`
+	NextCursor *string             `json:"next_cursor"`
+}
+
 // MatrixDetail defines model for MatrixDetail.
 type MatrixDetail struct {
 	Description *string `json:"description"`
@@ -938,6 +952,9 @@ type BatchBadRequest = AgentProblem
 
 // Conflict RFC 9457 Problem Details с расширениями API
 type Conflict = Problem
+
+// DemoReadOnly RFC 9457 Problem Details с расширениями API
+type DemoReadOnly = Problem
 
 // Forbidden defines model for Forbidden.
 type Forbidden = AgentProblem
@@ -2230,6 +2247,15 @@ type BatchBadRequestApplicationProblemPlusJSONResponse struct {
 }
 
 type ConflictApplicationProblemPlusJSONResponse Problem
+
+type DemoReadOnlyResponseHeaders struct {
+	XRequestID string
+}
+type DemoReadOnlyApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers DemoReadOnlyResponseHeaders
+}
 
 type ForbiddenResponseHeaders struct {
 	XRequestID string

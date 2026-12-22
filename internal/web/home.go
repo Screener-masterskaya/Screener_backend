@@ -23,6 +23,7 @@ type homePage struct {
 	MatricesHref string
 	ChooseRole   bool
 	assessment.Overview
+	ShowTeam       bool
 	ReportsEnabled bool
 	PeriodFrom     string
 	PeriodTo       string
@@ -44,6 +45,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			data.Overview = overview
+			data.ShowTeam = overview.Team != nil
 			data.ReportsEnabled = h.matrixReader != nil && h.reportMiddleware != nil
 			data.PeriodFrom = period.From.Format(time.DateOnly)
 			data.PeriodTo = period.To.Format(time.DateOnly)

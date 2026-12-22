@@ -18,6 +18,7 @@ import (
 const assessmentRequestLimit = 1 << 20
 
 type AssessmentStore interface {
+	ListTeam(context.Context, uuid.UUID, assessment.TeamFilter) ([]assessment.TeamMember, error)
 	CreateTrack(context.Context, uuid.UUID, assessment.Track) (assessment.Track, error)
 	ListTracks(context.Context, uuid.UUID) ([]assessment.Track, error)
 	Get(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error)
@@ -36,6 +37,7 @@ type assessmentHandler struct {
 func RegisterAssessmentRoutes(r chi.Router, store AssessmentStore, log *slog.Logger, userID func(context.Context) (uuid.UUID, bool)) {
 	h := assessmentHandler{store: store, log: log, userID: userID}
 	writable := r.With(demosession.RequireWritable(demoWriteForbidden))
+	r.Get("/api/v1/manager/team", h.team)
 	r.Get("/api/v1/me/profile", h.profile)
 	r.Get("/api/v1/me/user-matrices", h.tracks)
 	writable.Post("/api/v1/me/user-matrices", h.tracks)
