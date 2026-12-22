@@ -611,13 +611,18 @@ func (s *PostgresStore) Acquire(ctx context.Context, ownerID uuid.UUID, key, fin
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Clean expired records (including this key if expired, plus a bounded batch via expires_at index).
+	// Clean expired records and stale in_progress locks (older than 2 minutes, e.g. after a crash),
+	// including this key if expired/stale, plus a bounded batch.
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM agent_idempotency_keys
-		WHERE (owner_user_id = $1 AND idempotency_key = $2 AND expires_at <= CURRENT_TIMESTAMP)
+		WHERE (owner_user_id = $1 AND idempotency_key = $2 AND (
+		           expires_at <= CURRENT_TIMESTAMP
+		           OR (status = 'in_progress' AND created_at <= CURRENT_TIMESTAMP - interval '2 minutes')
+		      ))
 		   OR ctid IN (
 		       SELECT ctid FROM agent_idempotency_keys
 		       WHERE expires_at <= CURRENT_TIMESTAMP
+		          OR (status = 'in_progress' AND created_at <= CURRENT_TIMESTAMP - interval '2 minutes')
 		       LIMIT 64
 		   )
 	`, ownerID, key); err != nil {
@@ -644,13 +649,11 @@ func (s *PostgresStore) Acquire(ctx context.Context, ownerID uuid.UUID, key, fin
 	var existingFP, status string
 	var respStatus *int
 	var respBody []byte
-	var expired bool
 	err = tx.QueryRow(ctx, `
-		SELECT request_fingerprint, status, response_status, response_body,
-		       expires_at <= CURRENT_TIMESTAMP
+		SELECT request_fingerprint, status, response_status, response_body
 		FROM agent_idempotency_keys
 		WHERE owner_user_id = $1 AND idempotency_key = $2
-	`, ownerID, key).Scan(&existingFP, &status, &respStatus, &respBody, &expired)
+	`, ownerID, key).Scan(&existingFP, &status, &respStatus, &respBody)
 	if err != nil {
 		return IdempotencyAcquireResult{}, fmt.Errorf("select existing idempotency key: %w", err)
 	}

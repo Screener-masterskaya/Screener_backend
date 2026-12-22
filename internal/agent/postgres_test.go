@@ -18,90 +18,6 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/agent"
 )
 
-// evidenceSchema59DDL mirrors migrations/20261214120000_create_evidence.sql (#59)
-// so that PostgresStore queries and constraints (including composite FKs and CHECKs)
-// are verified end-to-end even before #59 merges into main.
-const evidenceSchema59DDL = `
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
-    occurred_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    actor_user_id uuid,
-    action text NOT NULL,
-    entity_type text NOT NULL,
-    entity_id uuid NOT NULL,
-    changes jsonb NOT NULL DEFAULT '{}'::jsonb,
-    reason text,
-    CONSTRAINT audit_logs_action_not_empty CHECK (action <> ''),
-    CONSTRAINT audit_logs_entity_type_not_empty CHECK (entity_type <> ''),
-    CONSTRAINT audit_logs_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT
-);
-
-CREATE TABLE IF NOT EXISTS evidence (
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
-    user_id uuid NOT NULL,
-    created_by uuid NOT NULL,
-    title text NOT NULL,
-    description text,
-    fact_type_id uuid NOT NULL,
-    period_from date NOT NULL,
-    period_to date NOT NULL,
-    source text NOT NULL,
-    source_url text,
-    external_id text,
-    status text NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT evidence_title_not_empty CHECK (title <> ''),
-    CONSTRAINT evidence_period_check CHECK (period_from <= period_to),
-    CONSTRAINT evidence_source_check CHECK (
-        source IN ('manual', 'github', 'gitlab', 'jira', 'confluence', 'linear', 'ai_import', 'api', 'other')
-    ),
-    CONSTRAINT evidence_external_id_not_empty CHECK (external_id IS NULL OR external_id <> ''),
-    CONSTRAINT evidence_status_check CHECK (status IN ('suggested', 'accepted', 'edited', 'rejected')),
-    CONSTRAINT evidence_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT,
-    CONSTRAINT evidence_created_by_fkey FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT,
-    CONSTRAINT evidence_fact_type_id_fkey FOREIGN KEY (fact_type_id) REFERENCES fact_types (id) ON DELETE RESTRICT
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS evidence_user_external_id_unique ON evidence (user_id, external_id) WHERE external_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS evidence_user_created_idx ON evidence (user_id, created_at DESC, id DESC);
-
-CREATE TABLE IF NOT EXISTS evidence_match (
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
-    evidence_id uuid NOT NULL,
-    skill_id uuid,
-    requirement_id uuid,
-    matrix_version_id uuid,
-    user_matrix_id uuid,
-    criterion_text text,
-    override_id uuid,
-    override_revision integer,
-    confidence double precision,
-    reason text NOT NULL,
-    proposed_by uuid NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT evidence_match_has_target CHECK (skill_id IS NOT NULL OR requirement_id IS NOT NULL),
-    CONSTRAINT evidence_match_requirement_context CHECK (
-        (requirement_id IS NULL AND matrix_version_id IS NULL AND user_matrix_id IS NULL AND criterion_text IS NULL)
-            OR (requirement_id IS NOT NULL AND matrix_version_id IS NOT NULL AND user_matrix_id IS NOT NULL
-                AND criterion_text IS NOT NULL AND criterion_text <> '')
-    ),
-    CONSTRAINT evidence_match_override_pair CHECK (
-        (override_id IS NULL AND override_revision IS NULL)
-            OR (override_id IS NOT NULL AND override_revision IS NOT NULL AND requirement_id IS NOT NULL)
-    ),
-    CONSTRAINT evidence_match_confidence_range CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
-    CONSTRAINT evidence_match_reason_not_empty CHECK (reason <> ''),
-    CONSTRAINT evidence_match_evidence_id_fkey FOREIGN KEY (evidence_id) REFERENCES evidence (id) ON DELETE CASCADE,
-    CONSTRAINT evidence_match_skill_id_fkey FOREIGN KEY (skill_id) REFERENCES skills (id) ON DELETE RESTRICT,
-    CONSTRAINT evidence_match_requirement_fkey FOREIGN KEY (matrix_version_id, requirement_id)
-        REFERENCES level_requirements (matrix_version_id, id) ON DELETE RESTRICT,
-    CONSTRAINT evidence_match_track_fkey FOREIGN KEY (matrix_version_id, user_matrix_id)
-        REFERENCES user_matrices (matrix_version_id, id) ON DELETE RESTRICT,
-    CONSTRAINT evidence_match_proposed_by_fkey FOREIGN KEY (proposed_by) REFERENCES users (id) ON DELETE RESTRICT
-);
-`
-
 func startTestPostgres(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -189,15 +105,16 @@ func TestPostgresStore_EndToEndWithSchema59AndRaces(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO levels (matrix_version_id, key, name, position) VALUES ($1, 'd1', 'D1', 1) RETURNING id`, discardedDraftID).Scan(&draftLvl))
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO user_matrices (user_id, matrix_version_id, current_level_id, target_level_id) VALUES ($1, $2, $3, $3) RETURNING id`, ownerA, discardedDraftID, draftLvl).Scan(&discardedTrackA))
 
-	// 2. Before #59 migration: growth-context returns empty evidence[], batch write returns ErrEvidenceStorageNotReady (503).
+	// 2. With #59 migrations applied: growth-context returns empty evidence[], missing external_id returns found=false.
 	svcA := agent.NewService(store, store, ownerA)
 	gcBefore, err := svcA.GetGrowthContext(ctx, agent.GrowthContextQuery{})
 	require.NoError(t, err)
 	require.Equal(t, trackA, gcBefore.UserMatrixID)
 	require.Empty(t, gcBefore.Evidence.Items)
 
-	_, _, err = store.FindEvidenceByExternalID(ctx, ownerA, "github:org/repo:pr:1")
-	require.ErrorIs(t, err, agent.ErrEvidenceStorageNotReady)
+	_, found, err := store.FindEvidenceByExternalID(ctx, ownerA, "github:org/repo:pr:1")
+	require.NoError(t, err)
+	require.False(t, found)
 
 	// Cross-user isolation: ownerA cannot read ownerB's track or discarded draft track.
 	_, err = svcA.GetGrowthContext(ctx, agent.GrowthContextQuery{UserMatrixID: &trackB})
@@ -205,11 +122,7 @@ func TestPostgresStore_EndToEndWithSchema59AndRaces(t *testing.T) {
 	_, err = svcA.GetGrowthContext(ctx, agent.GrowthContextQuery{UserMatrixID: &discardedTrackA})
 	require.ErrorIs(t, err, agent.ErrTrackNotFound)
 
-	// 3. Apply #59 evidence + evidence_match + audit_logs schema.
-	_, err = pool.Exec(ctx, evidenceSchema59DDL)
-	require.NoError(t, err)
-
-	// 4. Import batch for ownerA covering both requirement match and skill-only match (verifies #59 CHECK constraints & FKs!).
+	// 3. Import batch for ownerA covering both requirement match and skill-only match (verifies #59 CHECK constraints & FKs!).
 	reason := "Implemented retries and circuit breaker"
 	conf := 0.91
 	reqIDCopy := reqID
@@ -395,4 +308,18 @@ func TestPostgresStore_EndToEndWithSchema59AndRaces(t *testing.T) {
 	reacquired, err := store.Acquire(ctx, ownerA, "idem-race", "fp-new-after-24h", 24*time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, agent.IdempotencyAcquired, reacquired.State)
+
+	// Stale in_progress key (older than 2 minutes, e.g. after a crash) must be purged and re-acquired.
+	staleAcq, err := store.Acquire(ctx, ownerA, "idem-stale-in-progress", "fp-stale", 24*time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, agent.IdempotencyAcquired, staleAcq.State)
+
+	_, err = store.Acquire(ctx, ownerA, "idem-stale-in-progress", "fp-stale", 24*time.Hour)
+	require.ErrorIs(t, err, agent.ErrIdempotencyInProgress)
+
+	_, err = pool.Exec(ctx, `UPDATE agent_idempotency_keys SET created_at = CURRENT_TIMESTAMP - interval '3 minutes' WHERE owner_user_id = $1 AND idempotency_key = 'idem-stale-in-progress'`, ownerA)
+	require.NoError(t, err)
+	staleReacquired, err := store.Acquire(ctx, ownerA, "idem-stale-in-progress", "fp-stale", 24*time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, agent.IdempotencyAcquired, staleReacquired.State)
 }
