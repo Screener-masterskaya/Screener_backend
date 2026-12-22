@@ -105,7 +105,7 @@
             if (!response.ok) throw new Error("Profile request failed");
             return response.json();
         })
-        .then(draw)
+        .then(data => draw(root.dataset.profileField ? data[root.dataset.profileField] : data))
         .catch(() => {
             plot.hidden = true;
             table.hidden = true;

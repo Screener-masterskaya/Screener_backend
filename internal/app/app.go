@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 	"time"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
@@ -47,6 +50,7 @@ func NewApp(
 	demoStore demosession.Store,
 	assessmentStore api.AssessmentStore,
 	evidenceStore api.EvidenceStore,
+	cardPool *pgxpool.Pool,
 ) (*App, error) {
 	var writeSchemas api.DictionaryWriteSchemas
 	if dictionaryService != nil {
@@ -62,13 +66,16 @@ func NewApp(
 	webOptions := web.Options{MatrixReader: matrixReader, AssessmentStore: assessmentStore, UIKit: cfg.AppEnv != envProduction}
 	if demoStore != nil {
 		webOptions.HomeMiddleware = demosession.Middleware(demoStore, log, cfg.AppEnv == envProduction)
+		if cardPool != nil && assessmentStore != nil {
+			webOptions.ReadCard = manager.NewReader(cardPool, demosession.UserID, assessmentStore.GetForProfile)
+		}
 	}
 	webHandler, err := web.New(log, webOptions)
 	if err != nil {
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
 
-	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas)
+	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas, webOptions.ReadCard, webOptions.HomeMiddleware)
 
 	if demoStore != nil && assessmentStore != nil {
 		api.RegisterAssessmentRoutes(handler.With(webOptions.HomeMiddleware), assessmentStore, log, demosession.UserID)

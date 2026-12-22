@@ -22,6 +22,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
@@ -55,6 +56,7 @@ type Options struct {
 	UIKit bool
 	// MatrixReader enables the matrix library when provided.
 	MatrixReader catalog.Reader
+	ReadCard     manager.ReadCard
 	// HomeMiddleware establishes the demo owner on the root page.
 	HomeMiddleware  func(http.Handler) http.Handler
 	AssessmentStore api.AssessmentStore
@@ -85,6 +87,7 @@ type Handler struct {
 	reportMiddleware func(http.Handler) http.Handler
 	matrixReader     catalog.Reader
 	homeHandler      http.Handler
+	readCard         manager.ReadCard
 }
 
 // New parses all templates once. A broken template fails here, at startup,
@@ -132,6 +135,7 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		log:              log,
 		pages:            pages,
 		matrixReader:     opts.MatrixReader,
+		readCard:         opts.ReadCard,
 		reportStore:      opts.AssessmentStore,
 		reportMiddleware: opts.HomeMiddleware,
 		static:           http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
@@ -150,6 +154,13 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(securityHeaders)
 		r.Method(http.MethodGet, "/", h.homeHandler)
+		if h.readCard != nil {
+			cardRouter := r
+			if h.reportMiddleware != nil {
+				cardRouter = r.With(h.reportMiddleware)
+			}
+			cardRouter.Get("/manager/team/{user_id}", h.teamMember)
+		}
 		if h.matrixReader != nil {
 			r.Get(matricesNav.Href, h.matrices)
 			if h.reportStore != nil && h.reportMiddleware != nil {

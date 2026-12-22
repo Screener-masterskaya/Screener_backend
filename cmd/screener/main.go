@@ -61,7 +61,7 @@ func run() int {
 
 	dictionaryService := service.New(repository.New(pool))
 	matrixReader := matrixpostgres.New(pool)
-	app, err := app.NewApp(cfg, log, pool, httpMetrics, dictionaryService, matrixReader, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
+	app, err := app.NewApp(cfg, log, pool, httpMetrics, dictionaryService, matrixReader, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool), pool)
 	if err != nil {
 		log.Error("failed to initialize application", slog.Any("error", err))
 		return 1

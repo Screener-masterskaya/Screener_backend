@@ -844,6 +844,20 @@ type SkillCategoryList struct {
 	NextCursor *string         `json:"next_cursor"`
 }
 
+// SkillGap defines model for SkillGap.
+type SkillGap struct {
+	// Current Текущее значение навыка или null при отсутствии оценки.
+	Current *float64 `json:"current"`
+
+	// Delta Дефицит до цели или null при отсутствии оценки.
+	Delta     *float64           `json:"delta"`
+	SkillId   openapi_types.UUID `json:"skill_id"`
+	SkillName string             `json:"skill_name"`
+
+	// Target Порядковый номер целевого уровня в версии матрицы трека.
+	Target int `json:"target"`
+}
+
 // SkillList defines model for SkillList.
 type SkillList struct {
 	Items []Skill `json:"items"`
@@ -885,6 +899,41 @@ type StoredEvidenceResult struct {
 
 // StoredEvidenceResultStatus defines model for StoredEvidenceResult.Status.
 type StoredEvidenceResultStatus string
+
+// TeamMemberCard defines model for TeamMemberCard.
+type TeamMemberCard struct {
+	DisplayName string `json:"display_name"`
+
+	// Gaps null, если данные для сравнения недоступны. Пустой массив означает,
+	// что сравнение выполнено и разрывов нет.
+	Gaps *[]SkillGap `json:"gaps"`
+
+	// HasReport Есть самооценка выбранного трека и периода. Без параметров выбора проверяются активные треки.
+	HasReport bool `json:"has_report"`
+
+	// HasTrack Есть выбранный трек. Без параметров выбора проверяются активные треки.
+	HasTrack bool `json:"has_track"`
+
+	// Profile Профиль компетенций выбранного трека и периода. Без выбора равен null.
+	Profile *TeamMemberProfile `json:"profile"`
+	UserId  openapi_types.UUID `json:"user_id"`
+}
+
+// TeamMemberProfile Профиль компетенций выбранного трека и периода. Без выбора равен null.
+type TeamMemberProfile struct {
+	Groups []TeamMemberProfileGroup `json:"groups"`
+
+	// MaxLevel Число уровней в закреплённой версии матрицы.
+	MaxLevel int `json:"max_level"`
+}
+
+// TeamMemberProfileGroup defines model for TeamMemberProfileGroup.
+type TeamMemberProfileGroup struct {
+	Current float64            `json:"current"`
+	Id      openapi_types.UUID `json:"id"`
+	Name    string             `json:"name"`
+	Target  float64            `json:"target"`
+}
 
 // TrackChoice defines model for TrackChoice.
 type TrackChoice struct {
@@ -980,6 +1029,21 @@ type ListFactTypesParams struct {
 	// Клиент не разбирает его. Испорченный курсор или курсор от другого
 	// набора фильтров отклоняется с `422 invalid_cursor`.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetTeamMemberParams defines parameters for GetTeamMember.
+type GetTeamMemberParams struct {
+	// TrackId Идентификатор трека сотрудника. Передаётся вместе с периодом.
+	TrackId *openapi_types.UUID `form:"track_id,omitempty" json:"track_id,omitempty"`
+
+	// Period Квартал YYYY-Qn. Передаётся вместо двух дат.
+	Period *string `form:"period,omitempty" json:"period,omitempty"`
+
+	// PeriodFrom Дата начала периода включительно.
+	PeriodFrom *openapi_types.Date `form:"period_from,omitempty" json:"period_from,omitempty"`
+
+	// PeriodTo Дата окончания периода включительно.
+	PeriodTo *openapi_types.Date `form:"period_to,omitempty" json:"period_to,omitempty"`
 }
 
 // ListMatricesParams defines parameters for ListMatrices.
@@ -1579,6 +1643,9 @@ type ServerInterface interface {
 	// ListFactTypes Список типов фактов
 	// (GET /api/v1/fact-types)
 	ListFactTypes(w http.ResponseWriter, r *http.Request, params ListFactTypesParams)
+	// GetTeamMember Получить карточку сотрудника
+	// (GET /api/v1/manager/team/{user_id})
+	GetTeamMember(w http.ResponseWriter, r *http.Request, userId openapi_types.UUID, params GetTeamMemberParams)
 	// ListMatrices Список опубликованных матриц
 	// (GET /api/v1/matrices)
 	ListMatrices(w http.ResponseWriter, r *http.Request, params ListMatricesParams)
@@ -1611,6 +1678,12 @@ type Unimplemented struct{}
 // ListFactTypes Список типов фактов
 // (GET /api/v1/fact-types)
 func (_ Unimplemented) ListFactTypes(w http.ResponseWriter, r *http.Request, params ListFactTypesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTeamMember Получить карточку сотрудника
+// (GET /api/v1/manager/team/{user_id})
+func (_ Unimplemented) GetTeamMember(w http.ResponseWriter, r *http.Request, userId openapi_types.UUID, params GetTeamMemberParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1721,6 +1794,87 @@ func (siw *ServerInterfaceWrapper) ListFactTypes(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListFactTypes(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeamMember operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTeamMemberParams
+
+	// ------------- Optional query parameter "track_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "track_id", r.URL.Query(), &params.TrackId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "track_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "period_from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period_from", r.URL.Query(), &params.PeriodFrom, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period_from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period_from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "period_to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period_to", r.URL.Query(), &params.PeriodTo, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period_to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period_to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamMember(w, r, userId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2154,6 +2308,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/manager/team/{user_id}", wrapper.GetTeamMember)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/matrices", wrapper.ListMatrices)
 	})
 	r.Group(func(r chi.Router) {
@@ -2386,6 +2543,154 @@ func (response ListFactTypes500ApplicationProblemPlusJSONResponse) VisitListFact
 		w.Header().Set("X-Request-ID", v)
 	}
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMemberRequestObject struct {
+	UserId openapi_types.UUID `json:"user_id"`
+	Params GetTeamMemberParams
+}
+
+type GetTeamMemberResponseObject interface {
+	VisitGetTeamMemberResponse(w http.ResponseWriter) error
+}
+
+type GetTeamMember200ResponseHeaders struct {
+	XRequestID string
+}
+
+type GetTeamMember200JSONResponse struct {
+	Body    TeamMemberCard
+	Headers GetTeamMember200ResponseHeaders
+}
+
+func (response GetTeamMember200JSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMember400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamMember400ApplicationProblemPlusJSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMember401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTeamMember401ApplicationProblemPlusJSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMember403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTeamMember403ApplicationProblemPlusJSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMember404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetTeamMember404ApplicationProblemPlusJSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMember500ApplicationProblemPlusJSONResponse struct {
+	InternalApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamMember500ApplicationProblemPlusJSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMember503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamMember503ApplicationProblemPlusJSONResponse) VisitGetTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3387,6 +3692,9 @@ type StrictServerInterface interface {
 	// ListFactTypes Список типов фактов
 	// (GET /api/v1/fact-types)
 	ListFactTypes(ctx context.Context, request ListFactTypesRequestObject) (ListFactTypesResponseObject, error)
+	// GetTeamMember Получить карточку сотрудника
+	// (GET /api/v1/manager/team/{user_id})
+	GetTeamMember(ctx context.Context, request GetTeamMemberRequestObject) (GetTeamMemberResponseObject, error)
 	// ListMatrices Список опубликованных матриц
 	// (GET /api/v1/matrices)
 	ListMatrices(ctx context.Context, request ListMatricesRequestObject) (ListMatricesResponseObject, error)
@@ -3474,6 +3782,33 @@ func (sh *strictHandler) ListFactTypes(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListFactTypesResponseObject); ok {
 		if err := validResponse.VisitListFactTypesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeamMember operation middleware
+func (sh *strictHandler) GetTeamMember(w http.ResponseWriter, r *http.Request, userId openapi_types.UUID, params GetTeamMemberParams) {
+	var request GetTeamMemberRequestObject
+
+	request.UserId = userId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamMember(ctx, request.(GetTeamMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamMemberResponseObject); ok {
+		if err := validResponse.VisitGetTeamMemberResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

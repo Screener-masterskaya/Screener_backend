@@ -1,0 +1,38 @@
+{{define "content"}}
+{{with .Data}}
+{{template "page-header" dict "Title" .DisplayName "Subtitle" "Карточка сотрудника"}}
+{{with .ProfileHref}}
+{{template "profile-chart" dict "APIHref" . "Field" "profile"}}
+{{end}}
+{{if not .HasTrack}}
+  {{template "empty-state" dict "Title" "Матрица не выбрана"}}
+{{else if not .HasReport}}
+  {{template "empty-state" dict "Title" "Отчёт ещё не создан"}}
+{{else if eq .Gaps nil}}
+  {{template "empty-state" dict "Title" "Трек и период не указаны"}}
+{{else if not .Gaps}}
+  {{template "empty-state" dict "Title" "Разрывов по навыкам нет"}}
+{{else}}
+  <section>
+    <h2 class="mb-3 text-lg font-semibold">Разрывы по навыкам</h2>
+    <div class="card overflow-x-auto p-0 sm:p-0">
+      <table class="table">
+        <thead>
+          <tr><th>Навык</th><th>Текущий уровень</th><th>Цель</th><th>До цели</th></tr>
+        </thead>
+        <tbody>
+          {{range .Gaps}}
+          <tr>
+            <td>{{.SkillName}}</td>
+            <td>{{if .Current}}{{.Current}}{{else}}Нет оценки{{end}}</td>
+            <td>{{.Target}}</td>
+            <td>{{if .Delta}}{{.Delta}}{{else}}—{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{{end}}
+{{end}}
+{{end}}

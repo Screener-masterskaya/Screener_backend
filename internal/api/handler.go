@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
@@ -27,8 +29,10 @@ type DictionaryService interface {
 	UpdateSkillCategory(ctx context.Context, id uuid.UUID, name string) (model.SkillCategory, error)
 }
 
-// Handler serves the dictionary and matrix catalog endpoints.
+// Handler serves the generated API endpoints.
 type Handler struct {
+	ReadCard     manager.ReadCard
+	CardSession  func(http.Handler) http.Handler
 	service      DictionaryService
 	matrixReader catalog.Reader
 	log          *slog.Logger
