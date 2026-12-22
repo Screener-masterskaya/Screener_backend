@@ -50,3 +50,19 @@ func (s *PostgresStore) CreateUser(ctx context.Context, hash [sha256.Size]byte, 
 	).Scan(&userID)
 	return userID, err
 }
+
+func (s *PostgresStore) CreateSessionForUser(ctx context.Context, userID uuid.UUID, hash [sha256.Size]byte, expiresAt time.Time) error {
+	result, err := s.pool.Exec(ctx, `
+		INSERT INTO demo_sessions (token_hash, user_id, expires_at)
+		SELECT $1, id, $2
+		FROM users
+		WHERE id = $3 AND is_demo = true `,
+		hash[:], expiresAt, userID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrDemoUserNotFound
+	}
+	return nil
+}

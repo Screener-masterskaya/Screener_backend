@@ -12,7 +12,7 @@ const testDatabaseURL = "postgres://screener:example@localhost:5432/screener"
 func resetConfigEnv(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
-		"APP_ENV", "HTTP_ADDR", "HTTP_READ_TIMEOUT", "HTTP_WRITE_TIMEOUT",
+		"APP_ENV", "DEMO_MODE", "HTTP_ADDR", "HTTP_READ_TIMEOUT", "HTTP_WRITE_TIMEOUT",
 		"HTTP_IDLE_TIMEOUT", "HTTP_SHUTDOWN_TIMEOUT", "LOG_LEVEL", "LOG_FORMAT",
 		"METRICS_ADDR", "DATABASE_URL", "DB_MAX_CONNS", "DB_MAX_CONN_LIFETIME", "DB_CONNECT_TIMEOUT",
 	} {
@@ -31,7 +31,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AppEnv != "development" || cfg.LogLevel != "info" ||
+	if cfg.AppEnv != "development" || cfg.DemoMode || cfg.LogLevel != "info" ||
 		cfg.LogFormat != "text" || cfg.MetricsAddr != "localhost:9090" {
 		t.Fatal("unexpected application defaults")
 	}
@@ -49,6 +49,7 @@ func TestLoadOverrides(t *testing.T) {
 	resetConfigEnv(t)
 	for name, value := range map[string]string{
 		"APP_ENV":               "production",
+		"DEMO_MODE":             "true",
 		"HTTP_ADDR":             ":8000",
 		"HTTP_READ_TIMEOUT":     "1s",
 		"HTTP_WRITE_TIMEOUT":    "2s",
@@ -68,7 +69,7 @@ func TestLoadOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AppEnv != "production" || cfg.LogLevel != "warn" ||
+	if cfg.AppEnv != "production" || !cfg.DemoMode || cfg.LogLevel != "warn" ||
 		cfg.LogFormat != "json" || cfg.MetricsAddr != ":9000" || cfg.DatabaseURL != testDatabaseURL {
 		t.Fatal("application settings did not match the environment")
 	}
@@ -92,6 +93,7 @@ func TestLoadValidation(t *testing.T) {
 		{"invalid database URL", "DATABASE_URL", "postgres://user:test-secret@localhost:%"},
 		{"invalid database port", "DATABASE_URL", "postgres://user:test-secret@localhost:65536/db"},
 		{"empty app environment", "APP_ENV", ""},
+		{"invalid demo mode", "DEMO_MODE", "abc"},
 		{"invalid HTTP address", "HTTP_ADDR", "localhost"},
 		{"invalid metrics port", "METRICS_ADDR", ":65536"},
 		{"invalid log level", "LOG_LEVEL", "verbose"},

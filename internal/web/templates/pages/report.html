@@ -11,15 +11,19 @@
   <section class="card wrap-anywhere">
     <h2 class="text-lg font-semibold">{{.Name}}</h2>
     {{range .Items}}
+    {{if $.ReadOnly}}
+    <div class="mt-3 grid gap-2">
+    {{else}}
     {{$action := printf "/reports/%s/items/%s?%s" $report.Track.ID .RequirementID $.Data.Query}}
     <form method="post" action="{{$action}}" hx-post="{{$action}}"
           hx-trigger="submit, change, input delay:500ms target:textarea"
           hx-sync="#report-answers:queue all" hx-target="#save-{{.RequirementID}}"
           class="mt-3 grid gap-2">
+    {{end}}
       <h3 class="font-medium">{{.SkillName}}</h3>
       <p>{{.Criterion}}</p>
       <label>Оценка
-        <select name="score" class="input">
+        <select name="score" class="input"{{if $.ReadOnly}} disabled{{end}}>
           <option value=""{{if not .Score}} selected{{end}}>Без оценки</option>
           <option value="0"{{if scoreIs .Score 0}} selected{{end}}>Не владею</option>
           {{$item := .}}
@@ -31,14 +35,18 @@
         </select>
       </label>
       <label>Комментарий
-        <textarea name="comment" class="input" rows="2" maxlength="4000">{{.Comment}}</textarea>
+        <textarea name="comment" class="input" rows="2" maxlength="4000"{{if $.ReadOnly}} readonly{{end}}>{{.Comment}}</textarea>
       </label>
+    {{if $.ReadOnly}}
+    </div>
+    {{else}}
       <div class="flex flex-wrap items-center gap-2">
         <button class="btn btn-secondary">Сохранить</button>
         <span class="htmx-indicator text-sm">Сохраняем…</span>
         <span id="save-{{.RequirementID}}" role="status" class="text-sm"></span>
       </div>
     </form>
+    {{end}}
     {{end}}
   </section>
   {{else}}

@@ -21,10 +21,25 @@
         <a href="{{.Href}}" class="nav-link{{if .Active}} nav-link-active{{end}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>
         {{- end}}
       </nav>
+      {{- if .DemoUsers}}
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-labelledby="demo-role-label">
+        <span id="demo-role-label" class="text-sm text-slate-600">Смотреть как:</span>
+        {{- range .DemoUsers}}
+        <form method="post" action="{{.Action}}">
+          <button type="submit" class="btn {{if .Active}}btn-primary{{else}}btn-secondary{{end}}" aria-pressed="{{.Active}}">{{.Label}}</button>
+        </form>
+        {{- end}}
+      </div>
+      {{- end}}
     </div>
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:py-8">
+    {{if .ReadOnly}}
+      <div class="card mb-3 text-sm text-slate-600" role="status">
+        <strong>Демонстрационный режим.</strong> Данные доступны только для просмотра.
+      </div>
+    {{end}}
     {{template "content" .}}
   </main>
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
+	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 )
 
@@ -48,15 +49,16 @@ type evidenceHandler struct {
 // api/openapi.yaml) under an owner identity supplied by the session middleware.
 func RegisterEvidenceRoutes(r chi.Router, store EvidenceStore, log *slog.Logger, userID func(context.Context) (uuid.UUID, bool)) {
 	h := evidenceHandler{store: store, log: log, userID: userID}
+	writable := r.With(demosession.RequireWritable(demoWriteForbidden))
 	r.Get("/api/v1/evidence", h.list)
-	r.Post("/api/v1/evidence", h.create)
+	writable.Post("/api/v1/evidence", h.create)
 	r.Get("/api/v1/evidence/{id}", h.get)
-	r.Patch("/api/v1/evidence/{id}", h.edit)
-	r.Delete("/api/v1/evidence/{id}", h.delete)
-	r.Post("/api/v1/evidence/{id}/accept", h.accept)
-	r.Post("/api/v1/evidence/{id}/reject", h.reject)
-	r.Post("/api/v1/evidence/{id}/withdraw", h.withdraw)
-	r.Post("/api/v1/evidence/{id}/links", h.addLinks)
+	writable.Patch("/api/v1/evidence/{id}", h.edit)
+	writable.Delete("/api/v1/evidence/{id}", h.delete)
+	writable.Post("/api/v1/evidence/{id}/accept", h.accept)
+	writable.Post("/api/v1/evidence/{id}/reject", h.reject)
+	writable.Post("/api/v1/evidence/{id}/withdraw", h.withdraw)
+	writable.Post("/api/v1/evidence/{id}/links", h.addLinks)
 }
 
 func (h evidenceHandler) list(w http.ResponseWriter, r *http.Request) {
