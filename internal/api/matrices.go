@@ -20,6 +20,16 @@ func (h *Handler) checkRoute(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pattern := chi.RouteContext(r.Context()).RoutePattern()
 		switch pattern {
+		case "/api/v1/manager/team/{user_id}":
+			if h.ReadCard == nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "private, no-store")
+			if h.CardSession != nil {
+				h.CardSession(next).ServeHTTP(w, r)
+				return
+			}
 		case "/api/v1/matrices", "/api/v1/matrices/{id}":
 			if h.matrixReader == nil {
 				http.NotFound(w, r)
@@ -62,7 +72,7 @@ func (h *Handler) ListMatrices(ctx context.Context, request gen.ListMatricesRequ
 
 	page, err := h.matrixReader.ListMatrices(ctx, params)
 	if err != nil {
-		return nil, matrixReadError(err)
+		return nil, readError(err)
 	}
 	body := gen.MatrixPage{Items: make([]gen.MatrixSummary, 0, len(page.Items))}
 	for _, item := range page.Items {
@@ -87,14 +97,14 @@ func (h *Handler) GetMatrix(ctx context.Context, request gen.GetMatrixRequestObj
 		return nil, &problemError{status: http.StatusNotFound, code: "not_found", title: "Matrix not found"}
 	}
 	if err != nil {
-		return nil, matrixReadError(err)
+		return nil, readError(err)
 	}
 	return gen.GetMatrix200JSONResponse{
 		Body: toMatrixDetail(matrix), Headers: gen.GetMatrix200ResponseHeaders{XRequestID: httpmw.RequestIDFromContext(ctx)},
 	}, nil
 }
 
-func matrixReadError(err error) error {
+func readError(err error) error {
 	if dependencyUnavailable(err) {
 		return &problemError{status: http.StatusServiceUnavailable, code: "unavailable", title: "Service unavailable", cause: err}
 	}

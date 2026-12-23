@@ -10,6 +10,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
@@ -41,6 +42,8 @@ func newRouter(
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
 	writeSchemas api.DictionaryWriteSchemas,
+	readCard manager.ReadCard,
+	cardSession func(http.Handler) http.Handler,
 ) chi.Router {
 	router := chi.NewRouter()
 
@@ -62,8 +65,10 @@ func newRouter(
 		r.Get("/", okHandler)
 	})
 
-	if dictionaryService != nil || matrixReader != nil {
-		api.New(dictionaryService, matrixReader, log).Register(router, writeSchemas)
+	if dictionaryService != nil || matrixReader != nil || readCard != nil {
+		h := api.New(dictionaryService, matrixReader, log)
+		h.ReadCard, h.CardSession = readCard, cardSession
+		h.Register(router, writeSchemas)
 	}
 	return router
 }

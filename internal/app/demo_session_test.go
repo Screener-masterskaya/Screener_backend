@@ -29,7 +29,7 @@ func (s *newDemoStore) CreateUser(context.Context, [32]byte, time.Time) (uuid.UU
 func TestDemoSessionOnlyOnHome(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := &newDemoStore{}
-	app, err := NewApp(&config.Config{AppEnv: envProduction}, log, okPinger{}, nil, nil, nil, store, nil, nil)
+	app, err := NewApp(&config.Config{AppEnv: envProduction}, log, okPinger{}, nil, nil, nil, store, nil, nil, nil)
 	require.NoError(t, err)
 
 	for _, path := range []string{"/healthz", "/readyz", "/static/app.css", "/api/v1/"} {

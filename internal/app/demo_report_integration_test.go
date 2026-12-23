@@ -116,7 +116,7 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
  INSERT INTO levels(matrix_version_id,key,name,position)
  SELECT id,'e1','E1',1 FROM v RETURNING matrix_version_id,id`).Scan(&version, &level)
 	require.NoError(t, err)
-	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
+	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool), nil)
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()
@@ -168,7 +168,7 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 	reader := matrixpostgres.New(pool)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	app, err := NewApp(&config.Config{DemoMode: true}, log, pool, nil, nil, reader,
-		demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
+		demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool), nil)
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()

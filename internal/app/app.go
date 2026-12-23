@@ -15,6 +15,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 	"github.com/Screener-masterskaya/Screener_backend/internal/platform/metrics"
 	"github.com/Screener-masterskaya/Screener_backend/internal/web"
@@ -50,6 +51,7 @@ func NewApp(
 	demoStore demosession.Store,
 	assessmentStore web.AssessmentStore,
 	evidenceStore api.EvidenceStore,
+	readCard manager.ReadCard,
 ) (*App, error) {
 	var writeSchemas api.DictionaryWriteSchemas
 	if dictionaryService != nil {
@@ -72,13 +74,14 @@ func NewApp(
 	}
 	if demoStore != nil {
 		webOptions.HomeMiddleware = demosession.Middleware(demoStore, log, cfg.AppEnv == envProduction)
+		webOptions.ReadCard = readCard
 	}
 	webHandler, err := web.New(log, webOptions)
 	if err != nil {
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
 
-	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas)
+	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas, webOptions.ReadCard, webOptions.HomeMiddleware)
 
 	if demoStore != nil && assessmentStore != nil {
 		api.RegisterAssessmentRoutes(handler.With(webOptions.HomeMiddleware), assessmentStore, log, demosession.UserID)

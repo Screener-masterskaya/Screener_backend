@@ -22,6 +22,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
@@ -55,6 +56,7 @@ type Options struct {
 	UIKit bool
 	// MatrixReader enables the matrix library when provided.
 	MatrixReader catalog.Reader
+	ReadCard     manager.ReadCard
 	// HomeMiddleware establishes an owner for reports and for the non-demo home page.
 	HomeMiddleware  func(http.Handler) http.Handler
 	AssessmentStore AssessmentStore
@@ -89,6 +91,7 @@ type Handler struct {
 	reportStore      AssessmentStore
 	reportMiddleware func(http.Handler) http.Handler
 	matrixReader     catalog.Reader
+	readCard         manager.ReadCard
 	demoMode         bool
 	demoStore        demosession.Store
 	secureCookies    bool
@@ -139,6 +142,7 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		log:              log,
 		pages:            pages,
 		matrixReader:     opts.MatrixReader,
+		readCard:         opts.ReadCard,
 		reportStore:      opts.AssessmentStore,
 		reportMiddleware: opts.HomeMiddleware,
 		static:           http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
@@ -165,6 +169,13 @@ func (h *Handler) Routes(r chi.Router) {
 			home = r.With(h.reportMiddleware)
 		}
 		home.Get("/", h.home)
+		if h.readCard != nil {
+			cardRouter := r
+			if h.reportMiddleware != nil {
+				cardRouter = r.With(h.reportMiddleware)
+			}
+			cardRouter.Get("/manager/team/{user_id}", h.teamMember)
+		}
 		if h.matrixReader != nil {
 			public.Get(matricesNav.Href, h.matrices)
 			if h.reportStore != nil && h.reportMiddleware != nil {
