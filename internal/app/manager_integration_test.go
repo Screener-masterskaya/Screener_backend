@@ -27,6 +27,7 @@ import (
 	demoseed "github.com/Screener-masterskaya/Screener_backend/internal/demo/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	dictionaryseed "github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	matrixpostgres "github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog/postgres"
 	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 )
@@ -63,7 +64,7 @@ func TestManagerCardMatchesEmployeeProfile(t *testing.T) {
 	foreign := uuid.New()
 	_, err = pool.Exec(ctx, "INSERT INTO users (id,display_name) VALUES ($1,'Other-team private name')", foreign)
 	require.NoError(t, err)
-	// #50 is independent. The tests issue cookies using rows read by the #44 middleware.
+	// QA has a track with no report and is outside the selector offered by #50.
 	session := func(owner uuid.UUID, salt byte) *http.Cookie {
 		t.Helper()
 		var token [32]byte
@@ -73,9 +74,27 @@ func TestManagerCardMatchesEmployeeProfile(t *testing.T) {
 		require.NoError(t, err)
 		return &http.Cookie{Name: "screener_demo", Value: base64.RawURLEncoding.EncodeToString(token[:])}
 	}
-	bossCookie, employeeCookie, qaCookie := session(boss, 1), session(employee, 2), session(qa, 3)
-	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, matrixpostgres.New(pool), demosession.NewPostgresStore(pool), assessment.NewRepository(pool), nil, pool)
+	qaCookie := session(qa, 3)
+	assessmentStore := assessment.NewRepository(pool)
+	readCard := manager.NewReader(pool, demosession.UserID, assessmentStore.GetForProfile)
+	app, err := NewApp(&config.Config{DemoMode: true}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, matrixpostgres.New(pool), demosession.NewPostgresStore(pool), assessmentStore, nil, readCard)
 	require.NoError(t, err)
+	switchRole := func(previous *http.Cookie, userID uuid.UUID) *http.Cookie {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/demo/switch/"+userID.String(), nil)
+		if previous != nil {
+			req.AddCookie(previous)
+		}
+		rec := httptest.NewRecorder()
+		app.server.Handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+		require.Equal(t, "/", rec.Header().Get("Location"))
+		cookies := rec.Result().Cookies()
+		require.Len(t, cookies, 1)
+		return cookies[0]
+	}
+	employeeCookie := switchRole(nil, employee)
+	bossCookie := switchRole(employeeCookie, boss)
 	get := func(cookie *http.Cookie, path string, status int) string {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -119,8 +138,11 @@ func TestManagerCardMatchesEmployeeProfile(t *testing.T) {
 			require.Contains(t, html, `data-profile-field="profile"`)
 			require.Equal(t, 1, strings.Count(html, `src="/static/profile.js"`))
 			require.Contains(t, html, `data-profile-plot`)
+			require.Contains(t, html, `action="/demo/switch/`+employee.String()+`"`)
+			_, main, found := strings.Cut(html, "<main")
+			require.True(t, found)
 			for _, element := range []string{"<form", "<input", "<button", "<select", "<textarea", "contenteditable", "hx-post", "hx-patch"} {
-				require.NotContains(t, html, element)
+				require.NotContains(t, main, element)
 			}
 			if !tc.wantReport {
 				require.Nil(t, card.Gaps)
@@ -149,7 +171,9 @@ func TestManagerCardMatchesEmployeeProfile(t *testing.T) {
 	require.Equal(t, 1, strings.Count(selfHTML, `src="/static/profile.js"`))
 
 	require.Contains(t, get(bossCookie, "/manager/team/"+intern.String(), 200), "Матрица не выбрана")
+	switchedBack := switchRole(bossCookie, employee)
 	for _, prefix := range []string{"", "/api/v1"} {
+		get(switchedBack, prefix+"/manager/team/"+employee.String(), 403)
 		get(employeeCookie, prefix+"/manager/team/"+employee.String(), 403)
 		get(nil, prefix+"/manager/team/"+employee.String(), 403)
 		require.NotContains(t, get(bossCookie, prefix+"/manager/team/"+foreign.String(), 404), "Other-team")

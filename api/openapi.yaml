@@ -76,6 +76,7 @@ paths:
             application/json:
               schema: {"$ref":"#/components/schemas/DemoTrack"}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '413': {description: Тело запроса превышает 1 МиБ.}
         '500': {$ref: '#/components/responses/Internal'}
   /api/v1/me/user-matrices/{trackID}/self-assessment:
@@ -119,6 +120,7 @@ paths:
             application/json:
               schema: {"$ref":"#/components/schemas/DemoReport"}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: Трек или отчёт отсутствует у владельца.}
         '413': {description: Тело запроса превышает 1 МиБ.}
         '500': {$ref: '#/components/responses/Internal'}
@@ -739,6 +741,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '422': {$ref: '#/components/responses/Unprocessable'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -786,6 +789,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Правка недоступна из текущего статуса, например rejected (conflict).'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
@@ -805,6 +809,7 @@ paths:
       responses:
         '204': {description: Факт удалён}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не suggested; вместо удаления его можно отозвать (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -826,6 +831,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не suggested (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -855,6 +861,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не suggested (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -882,6 +889,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт не accepted и не edited (conflict).'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -909,6 +917,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerEvidence'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: 'Факта нет или он чужой (not_found).'}
         '409': {description: 'Факт suggested или rejected (conflict).'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
@@ -1146,6 +1155,15 @@ components:
         Агентский токен Screener с префиксом scr_. Обязательные scopes
         перечислены в x-required-scopes каждой операции.
   responses:
+    DemoReadOnly:
+      description: Демонстрационные данные доступны только для просмотра.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     BadRequest:
       description: Ошибка разбора запроса или передача поля `key` при обновлении.
       headers:

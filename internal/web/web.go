@@ -20,7 +20,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/Screener-masterskaya/Screener_backend/internal/api"
+	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
@@ -57,9 +57,12 @@ type Options struct {
 	// MatrixReader enables the matrix library when provided.
 	MatrixReader catalog.Reader
 	ReadCard     manager.ReadCard
-	// HomeMiddleware establishes the demo owner on the root page.
+	// HomeMiddleware establishes an owner for reports and for the non-demo home page.
 	HomeMiddleware  func(http.Handler) http.Handler
-	AssessmentStore api.AssessmentStore
+	AssessmentStore AssessmentStore
+	DemoMode        bool
+	DemoStore       demosession.Store
+	SecureCookies   bool
 }
 
 // navLink is a navigation entry prepared for the layout.
@@ -71,9 +74,11 @@ type navLink struct {
 
 // page is the data every page template receives.
 type page struct {
-	Title string
-	Nav   []navLink
-	Data  any
+	Title     string
+	Nav       []navLink
+	Data      any
+	DemoUsers []demoUserOption
+	ReadOnly  bool
 }
 
 // Handler renders the UI pages and serves static files.
@@ -83,11 +88,13 @@ type Handler struct {
 	static           http.Handler
 	uiKit            bool
 	nav              []navItem
-	reportStore      api.AssessmentStore
+	reportStore      AssessmentStore
 	reportMiddleware func(http.Handler) http.Handler
 	matrixReader     catalog.Reader
-	homeHandler      http.Handler
 	readCard         manager.ReadCard
+	demoMode         bool
+	demoStore        demosession.Store
+	secureCookies    bool
 }
 
 // New parses all templates once. A broken template fails here, at startup,
@@ -141,10 +148,9 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		static:           http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
 		uiKit:            opts.UIKit,
 		nav:              nav,
-	}
-	handler.homeHandler = http.HandlerFunc(handler.home)
-	if opts.HomeMiddleware != nil {
-		handler.homeHandler = opts.HomeMiddleware(handler.homeHandler)
+		demoMode:         opts.DemoMode,
+		demoStore:        opts.DemoStore,
+		secureCookies:    opts.SecureCookies,
 	}
 	return handler, nil
 }
@@ -153,7 +159,16 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(securityHeaders)
-		r.Method(http.MethodGet, "/", h.homeHandler)
+		// In demo mode, public pages read the selected role without creating an owner.
+		public, home := r, r
+		if h.demoEnabled() {
+			public = r.With(demosession.OptionalMiddleware(h.demoStore, h.log))
+			home = public
+			r.With(http.NewCrossOriginProtection().Handler).Post("/demo/switch/{user_id}", h.demoSwitch)
+		} else if h.reportMiddleware != nil {
+			home = r.With(h.reportMiddleware)
+		}
+		home.Get("/", h.home)
 		if h.readCard != nil {
 			cardRouter := r
 			if h.reportMiddleware != nil {
@@ -162,13 +177,13 @@ func (h *Handler) Routes(r chi.Router) {
 			cardRouter.Get("/manager/team/{user_id}", h.teamMember)
 		}
 		if h.matrixReader != nil {
-			r.Get(matricesNav.Href, h.matrices)
+			public.Get(matricesNav.Href, h.matrices)
 			if h.reportStore != nil && h.reportMiddleware != nil {
 				h.reportRoutes(r.With(http.NewCrossOriginProtection().Handler, h.reportMiddleware))
 			}
 		}
 		if h.uiKit {
-			r.Get("/ui-kit", h.uiKitPage)
+			public.Get("/ui-kit", h.uiKitPage)
 			r.Get("/ui-kit/demo", h.uiKitDemo)
 		}
 	})
@@ -177,14 +192,6 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-}
-
-func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
-	var matricesHref string
-	if h.matrixReader != nil {
-		matricesHref = matricesNav.Href
-	}
-	h.render(w, r, http.StatusOK, "home", "Главная", matricesHref)
 }
 
 func (h *Handler) uiKitPage(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +219,13 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, nam
 	}
 
 	var buf bytes.Buffer
-	err := t.ExecuteTemplate(&buf, "layout", page{Title: title, Nav: h.navFor(name), Data: data})
+	err := t.ExecuteTemplate(&buf, "layout", page{
+		Title:     title,
+		Nav:       h.navFor(name),
+		Data:      data,
+		DemoUsers: h.demoUsersFor(r),
+		ReadOnly:  demosession.IsReadOnly(r.Context()),
+	})
 	if err != nil {
 		h.serverError(w, r, fmt.Errorf("render page %q: %w", name, err))
 		return
@@ -256,7 +269,13 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, err error)
 
 	var buf bytes.Buffer
 	if t, ok := h.pages["error"]; ok {
-		if err := t.ExecuteTemplate(&buf, "layout", page{Title: "Ошибка", Nav: h.navFor(""), Data: data}); err == nil {
+		if err := t.ExecuteTemplate(&buf, "layout", page{
+			Title:     "Ошибка",
+			Nav:       h.navFor(""),
+			Data:      data,
+			DemoUsers: h.demoUsersFor(r),
+			ReadOnly:  demosession.IsReadOnly(r.Context()),
+		}); err == nil {
 			writeHTML(w, http.StatusInternalServerError, &buf)
 			return
 		}

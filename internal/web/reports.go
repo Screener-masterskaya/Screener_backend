@@ -22,12 +22,17 @@ type reportGroup struct {
 	Items []assessment.Item
 }
 
+func reportWriteForbidden(w http.ResponseWriter, r *http.Request) {
+	http.Error(w, "Демонстрационный режим. Данные доступны только для просмотра.", http.StatusForbidden)
+}
+
 func (h *Handler) reportRoutes(r chi.Router) {
+	writable := r.With(demosession.RequireWritable(reportWriteForbidden))
 	r.Get("/reports/new/{matrixID}", h.newReport)
-	r.Post("/reports/new/{matrixID}", h.newReport)
+	writable.Post("/reports/new/{matrixID}", h.newReport)
 	r.Get("/reports/{trackID}", h.showReport)
 	r.Get("/reports/{trackID}/profile", h.showProfile)
-	r.Post("/reports/{trackID}/items/{requirementID}", h.saveReportItem)
+	writable.Post("/reports/{trackID}/items/{requirementID}", h.saveReportItem)
 }
 
 func (h *Handler) newReport(w http.ResponseWriter, r *http.Request) {

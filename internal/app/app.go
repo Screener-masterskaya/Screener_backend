@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 	"time"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
@@ -48,9 +46,9 @@ func NewApp(
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
 	demoStore demosession.Store,
-	assessmentStore api.AssessmentStore,
+	assessmentStore web.AssessmentStore,
 	evidenceStore api.EvidenceStore,
-	cardPool *pgxpool.Pool,
+	readCard manager.ReadCard,
 ) (*App, error) {
 	var writeSchemas api.DictionaryWriteSchemas
 	if dictionaryService != nil {
@@ -63,12 +61,17 @@ func NewApp(
 
 	healthHandler := health.New(log, readinessTimeout, health.Check{Name: "postgres", Pinger: db})
 
-	webOptions := web.Options{MatrixReader: matrixReader, AssessmentStore: assessmentStore, UIKit: cfg.AppEnv != envProduction}
+	webOptions := web.Options{
+		MatrixReader:    matrixReader,
+		AssessmentStore: assessmentStore,
+		UIKit:           cfg.AppEnv != envProduction,
+		DemoMode:        cfg.DemoMode,
+		DemoStore:       demoStore,
+		SecureCookies:   cfg.AppEnv == envProduction,
+	}
 	if demoStore != nil {
 		webOptions.HomeMiddleware = demosession.Middleware(demoStore, log, cfg.AppEnv == envProduction)
-		if cardPool != nil && assessmentStore != nil {
-			webOptions.ReadCard = manager.NewReader(cardPool, demosession.UserID, assessmentStore.GetForProfile)
-		}
+		webOptions.ReadCard = readCard
 	}
 	webHandler, err := web.New(log, webOptions)
 	if err != nil {

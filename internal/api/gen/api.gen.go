@@ -988,6 +988,9 @@ type BatchBadRequest = AgentProblem
 // Conflict RFC 9457 Problem Details с расширениями API
 type Conflict = Problem
 
+// DemoReadOnly RFC 9457 Problem Details с расширениями API
+type DemoReadOnly = Problem
+
 // Forbidden defines model for Forbidden.
 type Forbidden = AgentProblem
 
@@ -2387,6 +2390,15 @@ type BatchBadRequestApplicationProblemPlusJSONResponse struct {
 }
 
 type ConflictApplicationProblemPlusJSONResponse Problem
+
+type DemoReadOnlyResponseHeaders struct {
+	XRequestID string
+}
+type DemoReadOnlyApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers DemoReadOnlyResponseHeaders
+}
 
 type ForbiddenResponseHeaders struct {
 	XRequestID string

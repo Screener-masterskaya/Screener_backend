@@ -4,12 +4,26 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 )
+
+type skillGapRow struct {
+	SkillName      string
+	Target         int
+	Current, Delta string
+}
+
+func formatGapValue(value *float64, missing string) string {
+	if value == nil {
+		return missing
+	}
+	return strconv.FormatFloat(*value, 'f', 1, 64)
+}
 
 func (h *Handler) teamMember(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -38,7 +52,19 @@ func (h *Handler) teamMember(w http.ResponseWriter, r *http.Request) {
 		data := struct {
 			manager.Card
 			ProfileHref string
+			Gaps        []skillGapRow
 		}{Card: card}
+		if card.Gaps != nil {
+			data.Gaps = make([]skillGapRow, 0, len(card.Gaps))
+			for _, gap := range card.Gaps {
+				data.Gaps = append(data.Gaps, skillGapRow{
+					SkillName: gap.SkillName,
+					Target:    gap.Target,
+					Current:   formatGapValue(gap.Current, "Нет оценки"),
+					Delta:     formatGapValue(gap.Delta, "—"),
+				})
+			}
+		}
 		if card.Profile != nil {
 			selection := url.Values{}
 			for _, key := range []string{"track_id", "period", "period_from", "period_to"} {

@@ -171,17 +171,21 @@ func TestTeamMemberPresentation(t *testing.T) {
 	require.Contains(t, get(t, router, path).Body.String(), "Разрывов по навыкам нет")
 	require.Contains(t, get(t, router, "/api/v1"+path).Body.String(), `"gaps":[]`)
 	level := uuid.New()
+	fractional := uuid.New()
 	card.Gaps = manager.SkillGaps(assessment.Report{
 		Track:  assessment.Track{TargetLevelID: level},
 		Levels: []assessment.Level{{ID: level, Score: 3}},
 		Items: []assessment.Item{
 			{SkillID: uuid.New(), SkillName: "SQL", LevelID: level, Answer: assessment.Answer{Score: new(0)}},
 			{SkillID: uuid.New(), SkillName: "<Go>", LevelID: level},
+			{SkillID: fractional, SkillName: "HTTP", LevelID: level, Answer: assessment.Answer{Score: new(2)}},
+			{SkillID: fractional, SkillName: "HTTP", LevelID: level, Answer: assessment.Answer{Score: new(2)}},
+			{SkillID: fractional, SkillName: "HTTP", LevelID: level, Answer: assessment.Answer{Score: new(3)}},
 		},
 	})
 	rec := get(t, router, path)
 	require.Equal(t, 200, rec.Code)
-	for _, s := range []string{"&lt;Alex&gt;", "SQL", "<td>0</td>", "&lt;Go&gt;", "Нет оценки"} {
+	for _, s := range []string{"&lt;Alex&gt;", "SQL", "<td>0.0</td>", "<td>3.0</td>", "&lt;Go&gt;", "<td>Нет оценки</td>", "<td>—</td>", "HTTP", "<td>2.3</td>", "<td>0.7</td>"} {
 		require.Contains(t, rec.Body.String(), s)
 	}
 	for _, s := range []string{"<form", "<input", "<button", "<select", "<textarea", "contenteditable", "hx-post", "hx-patch"} {
@@ -193,11 +197,14 @@ func TestTeamMemberPresentation(t *testing.T) {
 		Gaps []map[string]any `json:"gaps"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Gaps, 2)
+	require.Len(t, body.Gaps, 3)
 	require.Equal(t, 0.0, body.Gaps[0]["current"])
 	require.Equal(t, 3.0, body.Gaps[0]["delta"])
 	require.Nil(t, body.Gaps[1]["current"])
 	require.Nil(t, body.Gaps[1]["delta"])
+	current := float64(7) / 3
+	require.Equal(t, current, body.Gaps[2]["current"])
+	require.Equal(t, 3-current, body.Gaps[2]["delta"])
 
 	for _, prefix := range []string{"", "/api/v1"} {
 		for _, method := range []string{http.MethodPost, http.MethodPatch} {

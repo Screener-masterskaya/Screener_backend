@@ -16,14 +16,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
 
 type reportTestStore struct {
-	api.AssessmentStore
+	AssessmentStore
 	report assessment.Report
 }
 

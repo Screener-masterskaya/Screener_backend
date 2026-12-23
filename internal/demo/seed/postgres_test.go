@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	dictionaryseed "github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
 	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 	"github.com/google/uuid"
@@ -92,6 +93,50 @@ func itemsSnapshot(t *testing.T, pool *pgxpool.Pool, assessmentID uuid.UUID) map
 	}
 	require.NoError(t, rows.Err())
 	return out
+}
+
+func TestDemoSeedOverview(t *testing.T) {
+	pool := startDatabase(t)
+	applyAll(t, pool)
+	repo := assessment.NewRepository(pool)
+	period := assessment.Period(DemoPeriod(time.Now()))
+	ctx := t.Context()
+	devID := UserID("demo-dev")
+
+	dev, err := repo.DemoOverview(ctx, devID, period)
+	require.NoError(t, err)
+	require.Empty(t, dev.Team)
+	require.Len(t, dev.Tracks, 1)
+	track := dev.Tracks[0]
+	require.Equal(t, TrackID("demo-dev", "backend"), track.ID)
+	require.NotEmpty(t, track.Name)
+	require.NotEmpty(t, track.CurrentLevel)
+	require.NotEmpty(t, track.TargetLevel)
+	require.True(t, track.HasReport)
+	report, err := repo.Get(ctx, devID, track.ID, period)
+	require.NoError(t, err)
+	require.Equal(t, report.Answered, track.Answered)
+	require.Equal(t, report.Total, track.Total)
+
+	managerID := UserID("demo-manager")
+	manager, err := repo.DemoOverview(ctx, managerID, period)
+	require.NoError(t, err)
+	require.Empty(t, manager.Tracks)
+	require.Len(t, manager.Team, 5)
+	counts := make([]int, 0, len(manager.Team))
+	for _, member := range manager.Team {
+		require.NotEmpty(t, member.Name)
+		counts = append(counts, member.ActiveTracks)
+	}
+	require.ElementsMatch(t, []int{1, 1, 1, 0, 0}, counts)
+	_, err = repo.Get(ctx, managerID, track.ID, period)
+	require.ErrorIs(t, err, assessment.ErrNotFound)
+
+	later, err := repo.DemoOverview(ctx, devID, assessment.Period(DemoPeriod(period.To.AddDate(0, 0, 1))))
+	require.NoError(t, err)
+	require.Len(t, later.Tracks, 1)
+	require.False(t, later.Tracks[0].HasReport)
+	require.Equal(t, 1, scalar(t, pool, "SELECT count(*) FROM assessments"))
 }
 
 func TestDemoSeedAcceptance(t *testing.T) {
