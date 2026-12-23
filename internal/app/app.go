@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Screener-masterskaya/Screener_backend/internal/agent"
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
@@ -86,6 +89,16 @@ func NewApp(
 	if demoStore != nil && evidenceStore != nil {
 		api.RegisterEvidenceRoutes(handler.With(webOptions.HomeMiddleware), evidenceStore, log, demosession.UserID)
 	}
+
+	var agentService *agent.Service
+	if pool, ok := db.(*pgxpool.Pool); ok && pool != nil {
+		agentStore := agent.NewPostgresStore(pool)
+		agentService = agent.NewService(agentStore, agentStore, cfg.Agent.UserID)
+	}
+	api.RegisterAgentRoutes(handler, agentService, api.AgentAuthConfig{
+		Token:  cfg.Agent.Token,
+		Scopes: cfg.Agent.Scopes,
+	}, log)
 
 	srv := &http.Server{
 		Addr:         cfg.Address,
