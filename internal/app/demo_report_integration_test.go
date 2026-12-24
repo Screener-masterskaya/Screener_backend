@@ -31,6 +31,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	dictionaryseed "github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	matrixpostgres "github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog/postgres"
 	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 )
@@ -167,8 +168,10 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 
 	reader := matrixpostgres.New(pool)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reports := assessment.NewRepository(pool)
+	readCard := manager.NewReader(pool, demosession.UserID, reports.GetForProfile)
 	app, err := NewApp(&config.Config{DemoMode: true}, log, pool, nil, nil, reader,
-		demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool), nil)
+		demosession.NewPostgresStore(pool), reports, evidence.NewRepository(pool), readCard)
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()
@@ -267,6 +270,9 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 		require.Contains(t, page, "hx-post=")
 		require.NotRegexp(t, `<select [^>]* disabled`, page)
 		require.NotRegexp(t, `<textarea [^>]* readonly`, page)
+	})
+	t.Run("manager team", func(t *testing.T) {
+		testManagerTeam(t, pool, server.URL, visitAs)
 	})
 }
 

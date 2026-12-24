@@ -1,0 +1,36 @@
+{{define "team-table"}}
+{{if .}}
+<div class="card overflow-x-auto p-0 sm:p-0">
+  <table class="table" aria-label="Сотрудники команды">
+    <thead>
+      <tr>
+        <th scope="col">Сотрудник</th>
+        <th scope="col">Активные матрицы</th>
+        <th scope="col">Последняя оценка</th>
+        <th scope="col">Отчёт</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .}}
+      <tr>
+        <td>
+          <a class="btn btn-secondary" href="{{teamCardURL .}}">{{.Name}}</a>
+        </td>
+        <td>{{.ActiveTracks}}</td>
+        <td>{{with .LastAssessmentAt}}<time datetime="{{.UTC.Format "2006-01-02"}}">{{.UTC.Format "02.01.2006"}}</time>{{else}}—{{end}}</td>
+        <td>
+          {{if .LastAssessmentAt}}
+          {{template "badge" dict "Text" "Заполнен" "Tone" "success"}}
+          {{else}}
+          {{template "badge" dict "Text" "Нет" "Tone" "neutral"}}
+          {{end}}
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+{{template "empty-state" dict "Title" "В команде пока нет сотрудников"}}
+{{end}}
+{{end}}

@@ -496,6 +496,36 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '500':
           $ref: '#/components/responses/Internal'
+  /api/v1/manager/team:
+    get:
+      operationId: listManagerTeam
+      summary: Список непосредственных подчинённых руководителя
+      description: |
+        Сотрудники текущего руководителя по имени и идентификатору.
+        Учитываются самооценки на активных треках со статусом draft или submitted.
+        Достаточно одной выставленной оценки, включая ноль. Для старых оценок
+        без времени изменения используется дата создания отчёта.
+      tags: [demo-reports]
+      security:
+        - demoSession: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница команды, включая сотрудников без отчёта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagerTeamPage'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403':
+          description: Требуется роль руководителя.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/me/profile:
     get:
       operationId: getCompetencyProfile
@@ -1323,6 +1353,22 @@ components:
             $ref: '#/components/schemas/Problem'
 
   schemas:
+    ManagerTeamPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ManagerTeamMember'}
+        next_cursor: {type: string, nullable: true}
+    ManagerTeamMember:
+      type: object
+      required: [user_id, display_name, last_assessment_at, report_filled]
+      properties:
+        user_id: {type: string, format: uuid}
+        display_name: {type: string}
+        last_assessment_at: {type: string, format: date-time, nullable: true}
+        report_filled: {type: boolean}
     DemoTrackInput:
       type: object
       required: [matrix_version_id, current_level_id, target_level_id]

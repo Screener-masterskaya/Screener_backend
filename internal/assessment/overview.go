@@ -2,6 +2,7 @@ package assessment
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,11 +22,6 @@ type TrackSummary struct {
 	HasReport    bool
 	Answered     int
 	Total        int
-}
-
-type TeamMember struct {
-	Name         string
-	ActiveTracks int
 }
 
 // DemoOverview reads the same self-assessment as readReport, without creating
@@ -57,20 +53,8 @@ func (s *Repository) DemoOverview(ctx context.Context, owner uuid.UUID, period P
 		return Overview{}, err
 	}
 
-	// Team members' private report IDs and answers stay out of the manager's view.
-	rows, err = s.pool.Query(ctx, `
-		SELECT member.display_name AS name, count(um.id) AS active_tracks
-		FROM users manager
-		JOIN users member ON member.manager_id = manager.id AND member.is_demo
-		LEFT JOIN user_matrices um ON um.user_id = member.id AND um.status = 'active'
-		WHERE manager.id = $1 AND manager.is_demo AND manager.role = 'manager'
-		GROUP BY member.id, member.display_name
-		ORDER BY member.display_name, member.id`, owner)
-	if err != nil {
-		return Overview{}, err
-	}
-	team, err := pgx.CollectRows(rows, pgx.RowToStructByName[TeamMember])
-	if err != nil {
+	team, err := s.ListTeam(ctx, owner, TeamFilter{})
+	if err != nil && !errors.Is(err, ErrTeamForbidden) {
 		return Overview{}, err
 	}
 	return Overview{Tracks: tracks, Team: team}, nil

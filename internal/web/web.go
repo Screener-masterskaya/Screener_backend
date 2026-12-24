@@ -100,8 +100,8 @@ type Handler struct {
 // New parses all templates once. A broken template fails here, at startup,
 // instead of on the first request that uses it.
 func New(log *slog.Logger, opts Options) (*Handler, error) {
-	base, err := template.New("").Funcs(template.FuncMap{"dict": dict, "scoreIs": scoreIs}).
-		ParseFS(assets, "templates/layout.html", "templates/components.html")
+	base, err := template.New("").Funcs(template.FuncMap{"dict": dict, "scoreIs": scoreIs, "teamCardURL": teamCardURL}).
+		ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout: %w", err)
 	}
@@ -169,6 +169,9 @@ func (h *Handler) Routes(r chi.Router) {
 			home = r.With(h.reportMiddleware)
 		}
 		home.Get("/", h.home)
+		if h.reportStore != nil && h.reportMiddleware != nil {
+			r.With(h.reportMiddleware).Get("/manager/team", h.team)
+		}
 		if h.readCard != nil {
 			cardRouter := r
 			if h.reportMiddleware != nil {
