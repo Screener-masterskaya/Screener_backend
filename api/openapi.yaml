@@ -612,6 +612,57 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/Internal'
+  /api/v1/me/readiness:
+    get:
+      operationId: getReadiness
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      summary: Готовность и разрывы по требованиям целевого уровня
+      description: |
+        Владелец трека определяется по сессии. Укажите квартал period или обе
+        даты периода включительно. Чтение не создаёт отчёт. Процент в API
+        передаётся долей от 0 до 1, округление выполняет экран.
+      parameters:
+        - name: track_id
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+        - name: period
+          in: query
+          description: Квартал, указывается без period_from и period_to.
+          schema: {type: string, pattern: '^[0-9]{4}-Q[1-4]$'}
+        - name: period_from
+          in: query
+          description: Начало периода, если не указан квартал.
+          schema: {type: string, format: date}
+        - name: period_to
+          in: query
+          description: Конец периода, не раньше period_from.
+          schema: {type: string, format: date}
+        - name: passing_score
+          in: query
+          description: Проходной балл. Не выше числа уровней матрицы. По умолчанию 3 или число уровней, если оно меньше.
+          schema: {type: integer, minimum: 1, maximum: 4}
+      responses:
+        '200':
+          description: Готовность и список разрывов по убыванию delta.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadinessReport'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401':
+          description: Не удалось определить владельца сессии.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: Трек не найден или принадлежит другому пользователю.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/me/growth-context:
     get:
       operationId: getGrowthContext
@@ -1524,6 +1575,60 @@ components:
         matrix_version_id: {"type":"string","format":"uuid"}
         current_level_id: {"type":"string","format":"uuid"}
         target_level_id: {"type":"string","format":"uuid"}
+    AssessmentItemStatus:
+      type: string
+      enum: [unassessed, scored, not_applicable]
+    ReadinessReport:
+      type: object
+      required: [percent, status, passing_score, groups, gaps, critical_not_applicable]
+      properties:
+        percent: {type: number, nullable: true, minimum: 0, maximum: 1}
+        status: {type: string, enum: [ready, not_ready, nothing_to_assess]}
+        passing_score: {type: integer, minimum: 1, maximum: 4}
+        groups:
+          type: array
+          items:
+            type: object
+            required: [id, name, weight, percent]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              weight: {type: number, minimum: 0, maximum: 1}
+              percent: {type: number, nullable: true, minimum: 0, maximum: 1}
+        gaps:
+          type: array
+          items:
+            type: object
+            required: [requirement_id, criterion_text, skill_id, skill_name, current, target, delta, weight, fulfilment, reason, critical, required, blocks_ready]
+            properties:
+              requirement_id: {type: string, format: uuid}
+              criterion_text: {type: string}
+              skill_id: {type: string, format: uuid}
+              skill_name: {type: string}
+              current:
+                type: integer
+                nullable: true
+                minimum: 0
+                description: Выставленный балл. Если оценки нет или она устарела, возвращается null.
+              target: {type: integer, description: Проходной балл для требования.}
+              delta: {type: integer, minimum: 1, description: Разность проходного и текущего балла. При current = null используется 0.}
+              weight: {type: number, minimum: 0, maximum: 1}
+              fulfilment: {type: number, minimum: 0, maximum: 1}
+              reason: {type: string, enum: [partial, not_assessed, needs_review]}
+              critical: {type: boolean}
+              required: {type: boolean}
+              blocks_ready: {type: boolean}
+        critical_not_applicable:
+          type: array
+          items:
+            type: object
+            required: [requirement_id, criterion_text, skill_id, skill_name, reason]
+            properties:
+              requirement_id: {type: string, format: uuid}
+              criterion_text: {type: string}
+              skill_id: {type: string, format: uuid}
+              skill_name: {type: string}
+              reason: {type: string}
     DemoAnswer:
       type: object
       required: [requirement_id]
@@ -1531,6 +1636,8 @@ components:
         requirement_id: {"type":"string","format":"uuid"}
         score: {"type":"integer","nullable":true,"minimum":0}
         comment: {"type":"string"}
+        status: {$ref: '#/components/schemas/AssessmentItemStatus'}
+        na_reason: {type: string, description: Обязательная непустая причина для not_applicable.}
     DemoAnswerBatch:
       type: object
       required: [items]
@@ -1546,11 +1653,13 @@ components:
         score: {"type":"integer"}
     DemoReportItem:
       type: object
-      required: [requirement_id, score, comment, criterion_text, group_id, group_name, skill_id, skill_name, level_id]
+      required: [requirement_id, score, comment, status, criterion_text, group_id, group_name, skill_id, skill_name, level_id]
       properties:
         requirement_id: {"type":"string","format":"uuid"}
         score: {"type":"integer","nullable":true,"minimum":0}
         comment: {"type":"string"}
+        status: {$ref: '#/components/schemas/AssessmentItemStatus'}
+        na_reason: {type: string}
         criterion_text: {"type":"string"}
         group_id: {"type":"string","format":"uuid"}
         group_name: {"type":"string"}

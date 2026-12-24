@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -32,6 +33,7 @@ func (h *Handler) reportRoutes(r chi.Router) {
 	writable.Post("/reports/new/{matrixID}", h.newReport)
 	r.Get("/reports/{trackID}", h.showReport)
 	r.Get("/reports/{trackID}/profile", h.showProfile)
+	r.Get("/reports/{trackID}/gaps", h.showGaps)
 	writable.Post("/reports/{trackID}/items/{requirementID}", h.saveReportItem)
 }
 
@@ -169,7 +171,17 @@ func (h *Handler) saveReportItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := assessment.Answer{RequirementID: requirement, Comment: r.PostForm.Get("comment")}
-	if raw := r.PostForm.Get("score"); raw != "" {
+	raw := r.PostForm.Get("score")
+	switch raw {
+	case "na":
+		answer.Status = assessment.ItemNotApplicable
+		answer.NAReason = strings.TrimSpace(r.PostForm.Get("na_reason"))
+		if answer.NAReason == "" {
+			h.reportSaveError(w, r, "Укажите причину, по которой требование неприменимо.")
+			return
+		}
+	case "":
+	default:
 		score, err := strconv.Atoi(raw)
 		if err != nil {
 			h.reportSaveError(w, r, "Выберите значение из шкалы матрицы.")

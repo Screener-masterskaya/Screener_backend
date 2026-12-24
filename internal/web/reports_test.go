@@ -101,7 +101,7 @@ func TestReportScaleAndAutosave(t *testing.T) {
 	res := save("8")
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
 	require.Contains(t, res.Body.String(), `hx-swap-oob="true"`)
-	require.Contains(t, res.Body.String(), "Оценено 1 из 1")
+	require.Contains(t, res.Body.String(), "Заполнено 1 из 1")
 	require.Equal(t, http.StatusUnprocessableEntity, save("9").Code)
 	page = get()
 	require.Contains(t, page, `value="8" selected>Уровень 8`)

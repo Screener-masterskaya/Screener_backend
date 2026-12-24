@@ -19,6 +19,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AssessmentItemStatus.
+const (
+	NotApplicable AssessmentItemStatus = "not_applicable"
+	Scored        AssessmentItemStatus = "scored"
+	Unassessed    AssessmentItemStatus = "unassessed"
+)
+
+// Valid indicates whether the value is a known member of the AssessmentItemStatus enum.
+func (e AssessmentItemStatus) Valid() bool {
+	switch e {
+	case NotApplicable:
+		return true
+	case Scored:
+		return true
+	case Unassessed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ContextEvidenceStatus.
 const (
 	ContextEvidenceStatusAccepted  ContextEvidenceStatus = "accepted"
@@ -160,6 +181,48 @@ func (e InvalidEvidenceResultStatus) Valid() bool {
 	}
 }
 
+// Defines values for ReadinessReportGapsReason.
+const (
+	NeedsReview ReadinessReportGapsReason = "needs_review"
+	NotAssessed ReadinessReportGapsReason = "not_assessed"
+	Partial     ReadinessReportGapsReason = "partial"
+)
+
+// Valid indicates whether the value is a known member of the ReadinessReportGapsReason enum.
+func (e ReadinessReportGapsReason) Valid() bool {
+	switch e {
+	case NeedsReview:
+		return true
+	case NotAssessed:
+		return true
+	case Partial:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReadinessReportStatus.
+const (
+	NotReady        ReadinessReportStatus = "not_ready"
+	NothingToAssess ReadinessReportStatus = "nothing_to_assess"
+	Ready           ReadinessReportStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the ReadinessReportStatus enum.
+func (e ReadinessReportStatus) Valid() bool {
+	switch e {
+	case NotReady:
+		return true
+	case NothingToAssess:
+		return true
+	case Ready:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SkillScope.
 const (
 	SkillScopeOrganization SkillScope = "organization"
@@ -255,6 +318,9 @@ type AgentProblem struct {
 	// Type Example: /problems/validation-failed
 	Type string `json:"type"`
 }
+
+// AssessmentItemStatus defines model for AssessmentItemStatus.
+type AssessmentItemStatus string
 
 // Competency defines model for Competency.
 type Competency struct {
@@ -387,9 +453,13 @@ type CreateSkillInput struct {
 
 // DemoAnswer defines model for DemoAnswer.
 type DemoAnswer struct {
-	Comment       *string            `json:"comment,omitempty"`
-	RequirementId openapi_types.UUID `json:"requirement_id"`
-	Score         *int               `json:"score"`
+	Comment *string `json:"comment,omitempty"`
+
+	// NaReason Обязательная непустая причина для not_applicable.
+	NaReason      *string               `json:"na_reason,omitempty"`
+	RequirementId openapi_types.UUID    `json:"requirement_id"`
+	Score         *int                  `json:"score"`
+	Status        *AssessmentItemStatus `json:"status,omitempty"`
 }
 
 // DemoAnswerBatch defines model for DemoAnswerBatch.
@@ -414,15 +484,17 @@ type DemoReport struct {
 
 // DemoReportItem defines model for DemoReportItem.
 type DemoReportItem struct {
-	Comment       string             `json:"comment"`
-	CriterionText string             `json:"criterion_text"`
-	GroupId       openapi_types.UUID `json:"group_id"`
-	GroupName     string             `json:"group_name"`
-	LevelId       openapi_types.UUID `json:"level_id"`
-	RequirementId openapi_types.UUID `json:"requirement_id"`
-	Score         *int               `json:"score"`
-	SkillId       openapi_types.UUID `json:"skill_id"`
-	SkillName     string             `json:"skill_name"`
+	Comment       string               `json:"comment"`
+	CriterionText string               `json:"criterion_text"`
+	GroupId       openapi_types.UUID   `json:"group_id"`
+	GroupName     string               `json:"group_name"`
+	LevelId       openapi_types.UUID   `json:"level_id"`
+	NaReason      *string              `json:"na_reason,omitempty"`
+	RequirementId openapi_types.UUID   `json:"requirement_id"`
+	Score         *int                 `json:"score"`
+	SkillId       openapi_types.UUID   `json:"skill_id"`
+	SkillName     string               `json:"skill_name"`
+	Status        AssessmentItemStatus `json:"status"`
 }
 
 // DemoReportLevel defines model for DemoReportLevel.
@@ -822,6 +894,53 @@ type Problem struct {
 
 // Quarter Example: 2026-Q3
 type Quarter = string
+
+// ReadinessReport defines model for ReadinessReport.
+type ReadinessReport struct {
+	CriticalNotApplicable []struct {
+		CriterionText string             `json:"criterion_text"`
+		Reason        string             `json:"reason"`
+		RequirementId openapi_types.UUID `json:"requirement_id"`
+		SkillId       openapi_types.UUID `json:"skill_id"`
+		SkillName     string             `json:"skill_name"`
+	} `json:"critical_not_applicable"`
+	Gaps []struct {
+		BlocksReady   bool   `json:"blocks_ready"`
+		CriterionText string `json:"criterion_text"`
+		Critical      bool   `json:"critical"`
+
+		// Current Выставленный балл. Если оценки нет или она устарела, возвращается null.
+		Current *int `json:"current"`
+
+		// Delta Разность проходного и текущего балла. При current = null используется 0.
+		Delta         int                       `json:"delta"`
+		Fulfilment    float32                   `json:"fulfilment"`
+		Reason        ReadinessReportGapsReason `json:"reason"`
+		Required      bool                      `json:"required"`
+		RequirementId openapi_types.UUID        `json:"requirement_id"`
+		SkillId       openapi_types.UUID        `json:"skill_id"`
+		SkillName     string                    `json:"skill_name"`
+
+		// Target Проходной балл для требования.
+		Target int     `json:"target"`
+		Weight float32 `json:"weight"`
+	} `json:"gaps"`
+	Groups []struct {
+		Id      openapi_types.UUID `json:"id"`
+		Name    string             `json:"name"`
+		Percent *float32           `json:"percent"`
+		Weight  float32            `json:"weight"`
+	} `json:"groups"`
+	PassingScore int                   `json:"passing_score"`
+	Percent      *float32              `json:"percent"`
+	Status       ReadinessReportStatus `json:"status"`
+}
+
+// ReadinessReportGapsReason defines model for ReadinessReport.Gaps.Reason.
+type ReadinessReportGapsReason string
+
+// ReadinessReportStatus defines model for ReadinessReport.Status.
+type ReadinessReportStatus string
 
 // Skill Навык словаря. Для `system` поля владельца равны `null`.
 // Для `personal` заполнено `owner_user_id`, для `organization` — `owner_organization_id`.

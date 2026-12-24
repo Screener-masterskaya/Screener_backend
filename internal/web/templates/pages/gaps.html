@@ -1,0 +1,45 @@
+{{define "content"}}
+{{template "page-header" dict "Title" .Title}}
+{{with .Data}}
+<a class="btn btn-secondary" href="{{.ReportHref}}">К отчёту по навыкам</a>
+<section class="mt-3 card">
+  <p>Готовность{{with .Percent}} · <strong>{{.}}</strong>{{end}}</p>
+  <p>{{.Status}}</p>
+</section>
+
+<div class="mt-3 grid gap-3">
+  {{range .Report.Gaps}}
+  <article class="card wrap-anywhere{{if .Critical}} border-red-200 bg-red-50{{end}}">
+    {{if .Critical}}{{template "badge" dict "Text" "Критическое" "Tone" "danger"}}{{end}}
+    <h2 class="font-semibold">{{.SkillName}}</h2>
+    <p>{{.Criterion}}</p>
+    <dl class="mt-3 flex flex-wrap gap-3 text-sm">
+      <div>
+        <dt>Текущий балл</dt>
+        <dd>{{if eq .Reason "partial"}}{{.Current}}{{else if eq .Reason "needs_review"}}Нужен пересмотр{{else}}Без оценки{{end}}</dd>
+      </div>
+      <div><dt>Цель</dt><dd>{{.Target}}</dd></div>
+      <div><dt>Разрыв</dt><dd>{{.Delta}}</dd></div>
+    </dl>
+  </article>
+  {{else}}
+    {{if eq .Report.Status "nothing_to_assess"}}
+    {{template "empty-state" dict "Title" "Нет разрывов" "Text" "Для целевого уровня пока нечего оценивать."}}
+    {{else}}
+    {{template "empty-state" dict "Title" "Всё выполнено" "Text" "По требованиям целевого уровня разрывов нет."}}
+    {{end}}
+  {{end}}
+</div>
+
+{{if .Report.CriticalNotApplicable}}
+<section class="mt-3 card wrap-anywhere">
+  <h2 class="font-semibold">Неприменимые критические требования</h2>
+  <ul class="mt-3 grid gap-2">
+    {{range .Report.CriticalNotApplicable}}
+    <li>{{.SkillName}} · {{.Criterion}}<br>{{.Reason}}</li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}
+{{end}}

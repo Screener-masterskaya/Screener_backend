@@ -24,6 +24,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/profile"
+	"github.com/Screener-masterskaya/Screener_backend/internal/readiness"
 )
 
 func TestAssessmentRoundTrip(t *testing.T) {
@@ -161,6 +162,33 @@ func TestAssessmentRoundTrip(t *testing.T) {
 			checkProfile(q4, float64(scale))
 			checkProfile(q3, float64(scale)/2)
 			request(t, stranger, http.MethodGet, profilePath+q3, nil, http.StatusNotFound)
+
+			readinessPath := "/api/v1/me/readiness?track_id=" + created.ID.String() + q3
+			request(t, stranger, http.MethodGet, readinessPath, nil, http.StatusNotFound)
+			getReadiness := func() assessment.ReadinessReport {
+				t.Helper()
+				res := request(t, owner, http.MethodGet, readinessPath, nil, http.StatusOK)
+				var got assessment.ReadinessReport
+				require.NoError(t, json.Unmarshal(res.Body.Bytes(), &got))
+				return got
+			}
+			got := getReadiness()
+			require.NotNil(t, got.Percent)
+			require.Zero(t, *got.Percent)
+			require.Equal(t, readiness.StatusNotReady, got.Status)
+			require.Len(t, got.Gaps, 1)
+			require.Equal(t, requirements[1].String(), got.Gaps[0].RequirementID)
+			require.Equal(t, &zero, got.Gaps[0].Current)
+			require.Equal(t, readiness.GapPartial, got.Gaps[0].Reason)
+
+			na := assessment.Answer{RequirementID: requirements[1], Status: assessment.ItemNotApplicable}
+			request(t, owner, http.MethodPatch, first, input(na), http.StatusBadRequest)
+			na.NAReason = "Нет такой обязанности"
+			request(t, owner, http.MethodPatch, first, input(na), http.StatusOK)
+			got = getReadiness()
+			require.Nil(t, got.Percent)
+			require.Empty(t, got.Gaps)
+			require.Equal(t, readiness.StatusNothingToAssess, got.Status)
 		})
 	}
 }

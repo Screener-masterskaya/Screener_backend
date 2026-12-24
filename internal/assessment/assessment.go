@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,10 +54,20 @@ type Level struct {
 	Score int       `json:"score"`
 }
 
+type ItemStatus string
+
+const (
+	ItemUnassessed    ItemStatus = "unassessed"
+	ItemScored        ItemStatus = "scored"
+	ItemNotApplicable ItemStatus = "not_applicable"
+)
+
 type Answer struct {
-	RequirementID uuid.UUID `json:"requirement_id"`
-	Score         *int      `json:"score"`
-	Comment       string    `json:"comment"`
+	RequirementID uuid.UUID  `json:"requirement_id"`
+	Score         *int       `json:"score"`
+	Comment       string     `json:"comment"`
+	Status        ItemStatus `json:"status,omitempty"`
+	NAReason      string     `json:"na_reason,omitempty"`
 }
 
 type Item struct {
@@ -95,6 +106,27 @@ func validateAnswers(answers []Answer, maxLevel int) error {
 		seen[a.RequirementID] = struct{}{}
 		if a.Score != nil && (*a.Score < 0 || *a.Score > maxLevel) {
 			return fmt.Errorf("%w: score must be between 0 and %d", ErrInvalidItems, maxLevel)
+		}
+		reason := strings.TrimSpace(a.NAReason)
+		switch a.Status {
+		case "":
+			if a.NAReason != "" {
+				return fmt.Errorf("%w: na_reason requires not_applicable status", ErrInvalidItems)
+			}
+		case ItemUnassessed:
+			if a.Score != nil || a.NAReason != "" {
+				return fmt.Errorf("%w: unassessed item cannot have a score or na_reason", ErrInvalidItems)
+			}
+		case ItemScored:
+			if a.Score == nil || a.NAReason != "" {
+				return fmt.Errorf("%w: scored item requires a score without na_reason", ErrInvalidItems)
+			}
+		case ItemNotApplicable:
+			if a.Score != nil || reason == "" {
+				return fmt.Errorf("%w: not_applicable item requires na_reason without a score", ErrInvalidItems)
+			}
+		default:
+			return fmt.Errorf("%w: unknown item status", ErrInvalidItems)
 		}
 	}
 	return nil

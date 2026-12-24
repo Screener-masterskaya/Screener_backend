@@ -4,6 +4,7 @@
 <p class="text-sm text-slate-600">Период: <time>{{$report.PeriodFrom}}</time> — <time>{{$report.PeriodTo}}</time></p>
 <div id="report-progress" class="mt-3" aria-live="polite">{{template "report-progress" $report}}</div>
 <a class="mt-3 btn btn-secondary" href="{{printf "/reports/%s/profile?%s" $report.Track.ID .Data.Query}}">Роза ветров</a>
+<a class="mt-3 btn btn-secondary" href="{{printf "/reports/%s/gaps?%s" $report.Track.ID .Data.Query}}">Гэпы</a>
 
 
 <div id="report-answers" class="mt-3 grid gap-4">
@@ -24,7 +25,7 @@
       <p>{{.Criterion}}</p>
       <label>Оценка
         <select name="score" class="input"{{if $.ReadOnly}} disabled{{end}}>
-          <option value=""{{if not .Score}} selected{{end}}>Без оценки</option>
+          <option value=""{{if and (not .Score) (ne .Status "not_applicable")}} selected{{end}}>Без оценки</option>
           <option value="0"{{if scoreIs .Score 0}} selected{{end}}>Не владею</option>
           {{$item := .}}
           {{range $report.Levels}}
@@ -32,7 +33,11 @@
           <option value="{{.Score}}"{{if scoreIs $item.Score .Score}} selected{{end}}>{{.Name}}</option>
           {{end}}
           {{end}}
+          <option value="na"{{if eq .Status "not_applicable"}} selected{{end}}>Неприменимо (N/A)</option>
         </select>
+      </label>
+      <label>Причина N/A
+        <textarea name="na_reason" class="input" rows="1" maxlength="4000"{{if $.ReadOnly}} readonly{{end}}>{{.NAReason}}</textarea>
       </label>
       <label>Комментарий
         <textarea name="comment" class="input" rows="2" maxlength="4000"{{if $.ReadOnly}} readonly{{end}}>{{.Comment}}</textarea>
@@ -56,7 +61,7 @@
 {{end}}
 
 {{define "report-progress"}}
-<p>Оценено {{.Answered}} из {{.Total}}</p>
+<p>Заполнено {{.Answered}} из {{.Total}}</p>
 {{if .Total}}<progress class="w-full" value="{{.Answered}}" max="{{.Total}}" aria-label="Прогресс заполнения"></progress>{{end}}
 {{end}}
 
