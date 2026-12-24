@@ -109,6 +109,10 @@ docker compose up -d --build --no-deps --wait app
 Это пропускает повторный seed, который может перезаписать имена категорий,
 а также имена и категории системных навыков.
 
+### Agent API
+
+Для подключения внешнего AI-агента (`GET /api/v1/me/growth-context`, `POST /api/v1/evidence/batch`) задайте в `.env` токен с префиксом `scr_` и UUID пользователя-владельца (`AGENT_TOKEN`, `AGENT_USER_ID` и при необходимости `AGENT_SCOPES`). Если `AGENT_TOKEN` пуст, Agent API отвечает `503 unavailable`. Подробное описание и примеры запросов - в [docs/agent-api.md](docs/agent-api.md).
+
 
 ## Метрики
 

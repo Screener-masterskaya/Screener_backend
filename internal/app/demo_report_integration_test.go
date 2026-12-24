@@ -31,6 +31,7 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	dictionaryseed "github.com/Screener-masterskaya/Screener_backend/internal/dictionary/seed"
 	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
+	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	matrixpostgres "github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog/postgres"
 	matrixseed "github.com/Screener-masterskaya/Screener_backend/internal/matrix/seed"
 )
@@ -116,7 +117,7 @@ func TestDemoBrowserReportOwnership(t *testing.T) {
  INSERT INTO levels(matrix_version_id,key,name,position)
  SELECT id,'e1','E1',1 FROM v RETURNING matrix_version_id,id`).Scan(&version, &level)
 	require.NoError(t, err)
-	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
+	app, err := NewApp(&config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), pool, nil, nil, nil, demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool), nil)
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()
@@ -167,8 +168,10 @@ func TestDemoSeedReportsReadOnly(t *testing.T) {
 
 	reader := matrixpostgres.New(pool)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reports := assessment.NewRepository(pool)
+	readCard := manager.NewReader(pool, demosession.UserID, reports.GetForProfile)
 	app, err := NewApp(&config.Config{DemoMode: true}, log, pool, nil, nil, reader,
-		demosession.NewPostgresStore(pool), assessment.NewRepository(pool), evidence.NewRepository(pool))
+		demosession.NewPostgresStore(pool), reports, evidence.NewRepository(pool), readCard)
 	require.NoError(t, err)
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()

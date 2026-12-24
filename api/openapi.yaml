@@ -39,6 +39,8 @@ tags:
     description: |
       Факты работы владельца (#59): создание, правка, решение по предложениям агента,
       удаление непринятых предложений. Владелец определяется демо-сессией.
+  - name: manager
+    description: Просмотр сотрудников своей команды
 paths:
   /api/v1/me/user-matrices:
     get:
@@ -122,6 +124,77 @@ paths:
         '404': {description: Трек или отчёт отсутствует у владельца.}
         '413': {description: Тело запроса превышает 1 МиБ.}
         '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/manager/team/{user_id}:
+    get:
+      operationId: getTeamMember
+      summary: Получить карточку сотрудника
+      description: |
+        Карточка доступна только непосредственному руководителю.
+        Отсутствие трека или самооценки не закрывает доступ к карточке.
+        Для профиля и разрывов укажите трек сотрудника и тот же период,
+        что в профиле сотрудника. Без этих параметров возвращается карточка
+        без данных выбранного отчёта.
+      tags: [manager]
+      security:
+        - demoSession: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: Идентификатор сотрудника.
+          schema:
+            type: string
+            format: uuid
+        - name: track_id
+          in: query
+          description: Идентификатор трека сотрудника. Передаётся вместе с периодом.
+          schema: {type: string, format: uuid}
+        - name: period
+          in: query
+          description: Квартал YYYY-Qn. Передаётся вместо двух дат.
+          schema: {type: string}
+        - name: period_from
+          in: query
+          description: Дата начала периода включительно.
+          schema: {type: string, format: date}
+        - name: period_to
+          in: query
+          description: Дата окончания периода включительно.
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Карточка сотрудника для просмотра.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMemberCard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Требуется сессия пользователя.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Роль пользователя не позволяет просматривать команду.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Сотрудник отсутствует или недоступен руководителю.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/matrices:
     get:
       operationId: listMatrices
@@ -1499,6 +1572,75 @@ components:
         items: {"type":"array","items":{"$ref":"#/components/schemas/DemoReportItem"}}
         answered: {"type":"integer"}
         total: {"type":"integer"}
+    TeamMemberCard:
+      type: object
+      required: [user_id, display_name, has_track, has_report, profile, gaps]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        has_track:
+          type: boolean
+          description: Есть выбранный трек. Без параметров выбора проверяются активные треки.
+        has_report:
+          type: boolean
+          description: Есть самооценка выбранного трека и периода. Без параметров выбора проверяются активные треки.
+        profile:
+          $ref: '#/components/schemas/TeamMemberProfile'
+        gaps:
+          type: array
+          nullable: true
+          description: |
+            null, если данные для сравнения недоступны. Пустой массив означает,
+            что сравнение выполнено и разрывов нет.
+          items:
+            $ref: '#/components/schemas/SkillGap'
+    TeamMemberProfile:
+      type: object
+      nullable: true
+      description: Профиль компетенций выбранного трека и периода. Без выбора равен null.
+      required: [max_level, groups]
+      properties:
+        max_level:
+          type: integer
+          description: Число уровней в закреплённой версии матрицы.
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamMemberProfileGroup'
+    TeamMemberProfileGroup:
+      type: object
+      required: [id, name, current, target]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        current: {type: number, format: double}
+        target: {type: number, format: double}
+    SkillGap:
+      type: object
+      required: [skill_id, skill_name, current, target, delta]
+      properties:
+        skill_id:
+          type: string
+          format: uuid
+        skill_name:
+          type: string
+        current:
+          type: number
+          format: double
+          nullable: true
+          description: Текущее значение навыка или null при отсутствии оценки.
+        target:
+          type: integer
+          minimum: 1
+          description: Порядковый номер целевого уровня в версии матрицы трека.
+        delta:
+          type: number
+          format: double
+          nullable: true
+          description: Дефицит до цели или null при отсутствии оценки.
     MatrixPage:
       type: object
       required: [items, next_cursor]

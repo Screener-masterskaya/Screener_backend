@@ -76,9 +76,9 @@ func (h *Handler) handleRequestError(w http.ResponseWriter, r *http.Request, err
 			Code:    "invalid_format",
 			Message: "invalid value for " + parameterKind + " parameter",
 		}}
-		if invalidFormat.ParamName == "id" {
+		if invalidFormat.ParamName == "id" || invalidFormat.ParamName == "user_id" {
 			problem.detail = "invalid path parameter"
-			problem.fields[0].Message = "id must be a UUID"
+			problem.fields[0].Message = invalidFormat.ParamName + " must be a UUID"
 		}
 	case errors.As(err, &required):
 		problem.fields = []gen.FieldError{{

@@ -2,7 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"html"
 	"net/http"
+	"regexp"
 	"testing"
 	"time"
 
@@ -47,11 +49,19 @@ func testManagerTeam(t *testing.T, pool *pgxpool.Pool, base string, visitAs func
 	require.Nil(t, team.NextCursor)
 	dev := demoseed.UserID("demo-dev")
 	track := demoseed.TrackID("demo-dev", "backend")
-	html := get(manager, page, 200)
-	require.NotContains(t, html, "Чужой сотрудник")
-	require.Contains(t, html, "Заполнен")
-	require.Contains(t, html, ">Нет<")
+	teamHTML := get(manager, page, 200)
+	require.NotContains(t, teamHTML, "Чужой сотрудник")
+	require.Contains(t, teamHTML, "Заполнен")
+	require.Contains(t, teamHTML, ">Нет<")
 	require.Contains(t, get(manager, "/", 200), `href="/manager/team"`)
+	links := regexp.MustCompile(`href="(/manager/team/[^"]+)"`).FindAllStringSubmatch(teamHTML, -1)
+	require.Len(t, links, len(team.Items))
+	for _, link := range links {
+		path := html.UnescapeString(link[1])
+		card := get(manager, path, http.StatusOK)
+		require.Contains(t, card, "Карточка сотрудника")
+		get(manager, "/api/v1"+path, http.StatusOK)
+	}
 	var found bool
 	for _, member := range team.Items {
 		link := page + "/" + member.UserId.String()
@@ -59,14 +69,14 @@ func testManagerTeam(t *testing.T, pool *pgxpool.Pool, base string, visitAs func
 			found = true
 			require.True(t, member.ReportFilled)
 			require.NotNil(t, member.LastAssessmentAt)
-			require.Contains(t, html, member.LastAssessmentAt.UTC().Format("02.01.2006"))
-			require.Contains(t, html, link+"?period_from=")
-			require.Contains(t, html, "&amp;track_id="+track.String())
+			require.Contains(t, teamHTML, member.LastAssessmentAt.UTC().Format("02.01.2006"))
+			require.Contains(t, teamHTML, link+"?period_from=")
+			require.Contains(t, teamHTML, "&amp;track_id="+track.String())
 			continue
 		}
 		require.False(t, member.ReportFilled)
 		require.Nil(t, member.LastAssessmentAt)
-		require.Contains(t, html, `href="`+link+`"`)
+		require.Contains(t, teamHTML, `href="`+link+`"`)
 	}
 	require.True(t, found)
 	first := read("?limit=2")
