@@ -3,6 +3,7 @@
     "name": "weighted_with_not_applicable",
     "source": "docs/design/readiness-policy.md § 9.1",
     "percent": 0.75,
+    "display_percent": "75,0%",
     "status": "not_ready",
     "groups": [
       {
@@ -91,6 +92,7 @@
     "name": "critical_gap_blocks_high_percent",
     "source": "docs/design/readiness-policy.md § 9.3",
     "percent": 0.9666666666666667,
+    "display_percent": "96,7%",
     "status": "not_ready",
     "groups": [
       {
@@ -135,6 +137,7 @@
     "name": "required_needs_review_blocks",
     "source": "docs/design/readiness-policy.md § 9.4",
     "percent": 0.9,
+    "display_percent": "90,0%",
     "status": "not_ready",
     "groups": [
       {
@@ -179,6 +182,7 @@
     "name": "exactly_threshold_with_float_error",
     "source": "docs/design/readiness-policy.md § 9.5",
     "percent": 0.8,
+    "display_percent": "80,0%",
     "status": "ready",
     "groups": [
       {
@@ -223,6 +227,7 @@
     "name": "zero_weights",
     "source": "docs/design/readiness-policy.md § 9.6",
     "percent": 1,
+    "display_percent": "100,0%",
     "status": "not_ready",
     "groups": [
       {
@@ -284,6 +289,7 @@
     "name": "empty_group_excluded",
     "source": "docs/design/readiness-policy.md § 9.7",
     "percent": 1,
+    "display_percent": "100,0%",
     "status": "ready",
     "groups": [
       {
@@ -338,6 +344,7 @@
     "name": "fullstack_group_weights",
     "source": "docs/design/readiness-policy.md § 9.8",
     "percent": 0.7333333333333333,
+    "display_percent": "73,3%",
     "status": "not_ready",
     "groups": [
       {

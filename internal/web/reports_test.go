@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,15 +20,21 @@ import (
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
+	"github.com/Screener-masterskaya/Screener_backend/internal/readiness"
 )
 
 type reportTestStore struct {
 	AssessmentStore
-	report assessment.Report
+	report    assessment.Report
+	readiness assessment.ReadinessReport
 }
 
 func (s *reportTestStore) Get(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error) {
 	return s.report, nil
+}
+
+func (s *reportTestStore) GetReadiness(context.Context, uuid.UUID, uuid.UUID, assessment.Period, *int) (assessment.ReadinessReport, error) {
+	return s.readiness, nil
 }
 
 func (s *reportTestStore) Save(_ context.Context, _, _ uuid.UUID, _ assessment.Period, answers []assessment.Answer) (assessment.Report, error) {
@@ -106,4 +113,49 @@ func TestReportScaleAndAutosave(t *testing.T) {
 	page = get()
 	require.Contains(t, page, `value="8" selected>Уровень 8`)
 	require.Contains(t, page, "Проверено")
+}
+
+func TestGapsDisplaysReadinessPolicyExamples(t *testing.T) {
+	var examples []struct {
+		Name           string            `json:"name"`
+		Source         string            `json:"source"`
+		DisplayPercent string            `json:"display_percent"`
+		Groups         []readiness.Group `json:"groups"`
+	}
+	data, err := os.ReadFile("../readiness/testdata/policy_examples.json")
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(data, &examples))
+	policy, err := readiness.NewWeighted(readiness.DefaultThreshold)
+	require.NoError(t, err)
+
+	store := &reportTestStore{}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	h, err := New(log, Options{
+		MatrixReader:    struct{ catalog.Reader }{},
+		HomeMiddleware:  demosession.Middleware(reportTestSession{}, log, false),
+		AssessmentStore: store,
+	})
+	require.NoError(t, err)
+	r := chi.NewRouter()
+	h.Routes(r)
+	pageURL := "/reports/" + uuid.New().String() + "/gaps?period=2026-Q4"
+
+	var count int
+	for _, example := range examples {
+		if example.DisplayPercent == "" {
+			continue
+		}
+		count++
+		t.Run(example.Name, func(t *testing.T) {
+			t.Log(example.Source)
+			result, err := policy.Evaluate(readiness.Input{Groups: example.Groups})
+			require.NoError(t, err)
+			store.readiness = assessment.ReadinessReport{Percent: result.Percent, Status: result.Status}
+			res := httptest.NewRecorder()
+			r.ServeHTTP(res, httptest.NewRequest(http.MethodGet, pageURL, nil))
+			require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+			require.Contains(t, res.Body.String(), "Готовность · <strong>"+example.DisplayPercent+"</strong>")
+		})
+	}
+	require.Equal(t, 7, count)
 }
