@@ -1609,7 +1609,7 @@ components:
                 type: integer
                 nullable: true
                 minimum: 0
-                description: Выставленный балл. Если оценки нет или она устарела, возвращается null.
+                description: Выставленный балл. Если действующей оценки нет, возвращается null.
               target: {type: integer, description: Проходной балл для требования.}
               delta: {type: integer, minimum: 1, description: Разность проходного и текущего балла. При current = null используется 0.}
               weight: {type: number, minimum: 0, maximum: 1}

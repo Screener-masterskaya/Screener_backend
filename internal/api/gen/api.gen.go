@@ -909,7 +909,7 @@ type ReadinessReport struct {
 		CriterionText string `json:"criterion_text"`
 		Critical      bool   `json:"critical"`
 
-		// Current Выставленный балл. Если оценки нет или она устарела, возвращается null.
+		// Current Выставленный балл. Если действующей оценки нет, возвращается null.
 		Current *int `json:"current"`
 
 		// Delta Разность проходного и текущего балла. При current = null используется 0.

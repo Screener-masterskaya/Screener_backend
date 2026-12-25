@@ -3,8 +3,8 @@ package assessment
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -197,13 +197,13 @@ func evaluateReadiness(rows []readinessRow, maxLevel, passing int) (ReadinessRep
 func (r readinessRow) requirement(maxLevel, passing int) (readiness.Requirement, error) {
 	req := readiness.Requirement{ID: r.requirementID, Weight: r.weight, Required: r.required, Critical: r.critical, NAReason: r.naReason}
 	switch {
-	case r.status == ItemUnassessed:
+	case r.status == ItemUnassessed && r.score == nil && r.naReason == "":
 		req.State = readiness.StateNotAssessed
 	case r.criterionChanged:
 		req.State = readiness.StateNeedsReview
-	case r.status == ItemNotApplicable:
+	case r.status == ItemNotApplicable && r.score == nil && strings.TrimSpace(r.naReason) != "":
 		req.State = readiness.StateNotApplicable
-	case r.status == ItemScored && r.score != nil && *r.score >= 0 && *r.score <= maxLevel:
+	case r.status == ItemScored && r.naReason == "" && r.score != nil && *r.score >= 0 && *r.score <= maxLevel:
 		req.State = readiness.StateAssessed
 		// The report supports larger matrices. Scores above the policy scale are already fully met.
 		fulfilment, err := readiness.Fulfilment(min(*r.score, 4), passing)
@@ -212,7 +212,7 @@ func (r readinessRow) requirement(maxLevel, passing int) (readiness.Requirement,
 		}
 		req.Fulfilment = fulfilment
 	default:
-		return req, fmt.Errorf("%w: invalid stored answer for requirement %s", readiness.ErrInvalidInput, req.ID)
+		req.State = readiness.StateNeedsReview
 	}
 	return req, nil
 }

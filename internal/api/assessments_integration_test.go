@@ -181,6 +181,15 @@ func TestAssessmentRoundTrip(t *testing.T) {
 			require.Equal(t, &zero, got.Gaps[0].Current)
 			require.Equal(t, readiness.GapPartial, got.Gaps[0].Reason)
 
+			_, err = pool.Exec(t.Context(), `UPDATE assessment_items SET score = $3
+				WHERE assessment_id = $1 AND requirement_id = $2`, original.ID, requirements[1], outOfRange)
+			require.NoError(t, err)
+			got = getReadiness()
+			require.Len(t, got.Gaps, 1)
+			require.Equal(t, requirements[1].String(), got.Gaps[0].RequirementID)
+			require.Equal(t, readiness.GapNeedsReview, got.Gaps[0].Reason)
+			require.Nil(t, got.Gaps[0].Current)
+
 			na := assessment.Answer{RequirementID: requirements[1], Status: assessment.ItemNotApplicable}
 			request(t, owner, http.MethodPatch, first, input(na), http.StatusBadRequest)
 			na.NAReason = "Нет такой обязанности"
@@ -189,6 +198,16 @@ func TestAssessmentRoundTrip(t *testing.T) {
 			require.Nil(t, got.Percent)
 			require.Empty(t, got.Gaps)
 			require.Equal(t, readiness.StatusNothingToAssess, got.Status)
+
+			_, err = pool.Exec(t.Context(), `UPDATE assessment_items SET criterion_text = 'Previous criterion'
+				WHERE assessment_id = $1 AND requirement_id = $2`, original.ID, requirements[1])
+			require.NoError(t, err)
+			got = getReadiness()
+			require.NotNil(t, got.Percent)
+			require.Zero(t, *got.Percent)
+			require.Len(t, got.Gaps, 1)
+			require.Equal(t, requirements[1].String(), got.Gaps[0].RequirementID)
+			require.Equal(t, readiness.GapNeedsReview, got.Gaps[0].Reason)
 		})
 	}
 }

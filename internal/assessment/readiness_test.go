@@ -33,6 +33,45 @@ func TestReadinessReportOrdersGapsAndDistinguishesZero(t *testing.T) {
 	require.InDelta(t, 57.0/3/59, *report.Percent, 1e-9)
 }
 
+func TestReadinessReportKeepsOtherGapsWhenAnswerNeedsReview(t *testing.T) {
+	one, outOfRange := 1, 9
+	for _, tc := range []struct {
+		name string
+		row  readinessRow
+	}{
+		{"invalid score", readinessRow{status: ItemScored, score: &outOfRange}},
+		{"invalid status", readinessRow{status: "unknown", score: &one}},
+		{"missing N/A reason", readinessRow{status: ItemNotApplicable, naReason: " \t"}},
+		{"stale N/A", readinessRow{status: ItemNotApplicable, naReason: "Out of scope", criterionChanged: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			needsReview := tc.row
+			needsReview.groupID, needsReview.groupWeight = "group", 1
+			needsReview.skillID, needsReview.skillWeight = "skill", 1
+			needsReview.requirementID, needsReview.weight, needsReview.critical = "review", 1, true
+			rows := []readinessRow{
+				{groupID: "group", groupWeight: 1, skillID: "skill", skillWeight: 1,
+					requirementID: "valid", weight: 1, status: ItemScored, score: &one},
+				needsReview,
+			}
+			report, err := evaluateReadiness(rows, 8, 3)
+			require.NoError(t, err)
+			require.NotNil(t, report.Percent)
+			require.InDelta(t, 1.0/6, *report.Percent, 1e-9)
+			require.Equal(t, readiness.StatusNotReady, report.Status)
+			require.Empty(t, report.CriticalNotApplicable)
+			require.Len(t, report.Gaps, 2)
+			require.Equal(t, "review", report.Gaps[0].RequirementID)
+			require.Equal(t, readiness.GapNeedsReview, report.Gaps[0].Reason)
+			require.Nil(t, report.Gaps[0].Current)
+			require.True(t, report.Gaps[0].BlocksReady)
+			require.Equal(t, "valid", report.Gaps[1].RequirementID)
+			require.Equal(t, readiness.GapPartial, report.Gaps[1].Reason)
+			require.Equal(t, &one, report.Gaps[1].Current)
+		})
+	}
+}
+
 func TestValidateAssessmentItemStatus(t *testing.T) {
 	id := uuid.New()
 	zero := 0
