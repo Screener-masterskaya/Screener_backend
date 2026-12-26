@@ -1,0 +1,492 @@
+[
+  {
+    "name": "weighted_with_not_applicable",
+    "source": "docs/design/readiness-policy.md § 9.1",
+    "percent": 0.75,
+    "display_percent": "75,0%",
+    "status": "not_ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 0.75,
+                "Fulfilment": 1,
+                "State": "assessed"
+              },
+              {
+                "ID": "r2",
+                "Weight": 0.25,
+                "Fulfilment": 0,
+                "State": "assessed"
+              },
+              {
+                "ID": "r3",
+                "Weight": 0.5,
+                "Fulfilment": 0,
+                "State": "not_applicable",
+                "NAReason": "no on-call rotation"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r2",
+        "reason": "partial",
+        "blocks": false
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      0.75
+    ]
+  },
+  {
+    "name": "blocking_gap_without_percent",
+    "source": "docs/design/readiness-policy.md § 9.2",
+    "percent": null,
+    "status": "not_ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 0,
+                "Fulfilment": 0,
+                "State": "not_assessed",
+                "Critical": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r1",
+        "reason": "not_assessed",
+        "blocks": true
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      null
+    ]
+  },
+  {
+    "name": "critical_gap_blocks_high_percent",
+    "source": "docs/design/readiness-policy.md § 9.3",
+    "percent": 0.9666666666666667,
+    "display_percent": "96,7%",
+    "status": "not_ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 0.9,
+                "Fulfilment": 1,
+                "State": "assessed"
+              },
+              {
+                "ID": "r2",
+                "Weight": 0.1,
+                "Fulfilment": 0.6666666666666666,
+                "State": "assessed",
+                "Critical": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r2",
+        "reason": "partial",
+        "blocks": true
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      0.9666666666666667
+    ]
+  },
+  {
+    "name": "required_needs_review_blocks",
+    "source": "docs/design/readiness-policy.md § 9.4",
+    "percent": 0.9,
+    "display_percent": "90,0%",
+    "status": "not_ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 0.9,
+                "Fulfilment": 1,
+                "State": "assessed"
+              },
+              {
+                "ID": "r2",
+                "Weight": 0.1,
+                "Fulfilment": 0,
+                "State": "needs_review",
+                "Required": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r2",
+        "reason": "needs_review",
+        "blocks": true
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      0.9
+    ]
+  },
+  {
+    "name": "exactly_threshold_with_float_error",
+    "source": "docs/design/readiness-policy.md § 9.5",
+    "percent": 0.8,
+    "display_percent": "80,0%",
+    "status": "ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 0.7,
+                "Fulfilment": 1,
+                "State": "assessed"
+              },
+              {
+                "ID": "r2",
+                "Weight": 0.3,
+                "Fulfilment": 0.3333333333333333,
+                "State": "assessed",
+                "Required": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r2",
+        "reason": "partial",
+        "blocks": false
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      0.8
+    ]
+  },
+  {
+    "name": "zero_weights",
+    "source": "docs/design/readiness-policy.md § 9.6",
+    "percent": 1,
+    "display_percent": "100,0%",
+    "status": "not_ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 1,
+                "Fulfilment": 1,
+                "State": "assessed"
+              },
+              {
+                "ID": "r2",
+                "Weight": 0,
+                "Fulfilment": 0,
+                "State": "assessed",
+                "Critical": true
+              }
+            ]
+          },
+          {
+            "ID": "s2",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r3",
+                "Weight": 0,
+                "Fulfilment": 0,
+                "State": "not_assessed"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r2",
+        "reason": "partial",
+        "blocks": true
+      },
+      {
+        "id": "r3",
+        "reason": "not_assessed",
+        "blocks": false
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      1
+    ]
+  },
+  {
+    "name": "empty_group_excluded",
+    "source": "docs/design/readiness-policy.md § 9.7",
+    "percent": 1,
+    "display_percent": "100,0%",
+    "status": "ready",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 0.5,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 1,
+                "Fulfilment": 1,
+                "State": "assessed"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "ID": "g2",
+        "Weight": 0.5,
+        "Skills": [
+          {
+            "ID": "s2",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r2",
+                "Weight": 1,
+                "Fulfilment": 1,
+                "State": "not_applicable",
+                "NAReason": "no mobile apps",
+                "Critical": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "critical_na": [
+      "r2"
+    ],
+    "group_percents": [
+      1,
+      null
+    ]
+  },
+  {
+    "name": "fullstack_group_weights",
+    "source": "docs/design/readiness-policy.md § 9.8",
+    "percent": 0.7333333333333333,
+    "display_percent": "73,3%",
+    "status": "not_ready",
+    "groups": [
+      {
+        "ID": "backend",
+        "Weight": 0.35,
+        "Skills": [
+          {
+            "ID": "s_be",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r_be",
+                "Weight": 1,
+                "Fulfilment": 1,
+                "State": "assessed"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "ID": "frontend",
+        "Weight": 0.35,
+        "Skills": [
+          {
+            "ID": "s_fe",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r_fe",
+                "Weight": 1,
+                "Fulfilment": 0.3333333333333333,
+                "State": "assessed"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "ID": "core",
+        "Weight": 0.2,
+        "Skills": [
+          {
+            "ID": "s_core",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r_core",
+                "Weight": 1,
+                "Fulfilment": 1,
+                "State": "assessed"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "ID": "delivery",
+        "Weight": 0.1,
+        "Skills": [
+          {
+            "ID": "s_dl",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r_dl",
+                "Weight": 1,
+                "Fulfilment": 0.6666666666666666,
+                "State": "assessed"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [
+      {
+        "id": "r_fe",
+        "reason": "partial",
+        "blocks": false
+      },
+      {
+        "id": "r_dl",
+        "reason": "partial",
+        "blocks": false
+      }
+    ],
+    "critical_na": [],
+    "group_percents": [
+      1,
+      0.3333333333333333,
+      1,
+      0.6666666666666666
+    ]
+  },
+  {
+    "name": "nothing_to_assess",
+    "source": "docs/design/readiness-policy.md § 9.9",
+    "percent": null,
+    "status": "nothing_to_assess",
+    "groups": [
+      {
+        "ID": "g1",
+        "Weight": 1,
+        "Skills": [
+          {
+            "ID": "s1",
+            "Weight": 1,
+            "Requirements": [
+              {
+                "ID": "r1",
+                "Weight": 1,
+                "Fulfilment": 1,
+                "State": "not_applicable",
+                "NAReason": "role has no such duty",
+                "Critical": true
+              }
+            ]
+          },
+          {
+            "ID": "s2",
+            "Weight": 1,
+            "Inactive": true,
+            "Requirements": [
+              {
+                "ID": "r2",
+                "Weight": 1,
+                "Fulfilment": 0,
+                "State": "assessed",
+                "Critical": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "critical_na": [
+      "r1"
+    ],
+    "group_percents": [
+      null
+    ]
+  }
+]

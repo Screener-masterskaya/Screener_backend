@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -101,14 +102,14 @@ func (s *Repository) Save(ctx context.Context, userID, trackID uuid.UUID, period
 		for _, answer := range answers {
 			result, err := tx.Exec(ctx, `
 				UPDATE assessment_items
-				SET score = $3, comment = $4,
+				SET score = $3, comment = $4, na_reason = NULLIF($5, ''),
 					scored_at = CASE
 						WHEN $3::integer IS NULL THEN NULL
 						WHEN score IS DISTINCT FROM $3 THEN statement_timestamp()
 						ELSE scored_at
 					END
 				WHERE assessment_id = $1 AND requirement_id = $2`,
-				draftID, answer.RequirementID, answer.Score, answer.Comment)
+				draftID, answer.RequirementID, answer.Score, answer.Comment, strings.TrimSpace(answer.NAReason))
 			if err != nil {
 				return err
 			}
@@ -164,14 +165,18 @@ func getOrCreateDraft(ctx context.Context, tx pgx.Tx, track Track, userID uuid.U
 	return id, err
 }
 
-func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period, allowEmpty bool) (Report, error) {
-	report := Report{Track: track, PeriodFrom: period.From.Format("2006-01-02"), PeriodTo: period.To.Format("2006-01-02")}
-	err := tx.QueryRow(ctx, `
+// selectedAssessment keeps the report, profile and readiness on the same snapshot.
+func selectedAssessment(ctx context.Context, tx pgx.Tx, trackID uuid.UUID, period Period) pgx.Row {
+	return tx.QueryRow(ctx, `
 		SELECT id, type, status FROM assessments
 		WHERE user_matrix_id = $1 AND type = 'self' AND period_from = $2 AND period_to = $3
 		  AND status IN ('draft', 'submitted')
-		ORDER BY (status = 'draft') DESC, created_at DESC, id DESC LIMIT 1`,
-		track.ID, period.From, period.To).Scan(&report.ID, &report.Type, &report.Status)
+		ORDER BY (status = 'draft') DESC, created_at DESC, id DESC LIMIT 1`, trackID, period.From, period.To)
+}
+
+func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period, allowEmpty bool) (Report, error) {
+	report := Report{Track: track, PeriodFrom: period.From.Format("2006-01-02"), PeriodTo: period.To.Format("2006-01-02")}
+	err := selectedAssessment(ctx, tx, track.ID, period).Scan(&report.ID, &report.Type, &report.Status)
 	missing := errors.Is(err, pgx.ErrNoRows)
 	if missing {
 		if !allowEmpty {
@@ -218,7 +223,7 @@ func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period, allo
 	}
 
 	rows, err = tx.Query(ctx, `
-		SELECT ai.requirement_id, ai.score, ai.comment, ai.criterion_text,
+		SELECT ai.requirement_id, ai.score, ai.comment, ai.status, COALESCE(ai.na_reason, ''), ai.criterion_text,
 		       g.id, g.name, s.id, s.name, l.id
 		FROM assessment_items ai
 		JOIN level_requirements r ON r.matrix_version_id = ai.matrix_version_id AND r.id = ai.requirement_id
@@ -233,7 +238,7 @@ func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period, allo
 	}
 	report.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Item, error) {
 		var item Item
-		err := row.Scan(&item.RequirementID, &item.Score, &item.Comment, &item.Criterion,
+		err := row.Scan(&item.RequirementID, &item.Score, &item.Comment, &item.Status, &item.NAReason, &item.Criterion,
 			&item.GroupID, &item.GroupName, &item.SkillID, &item.SkillName, &item.LevelID)
 		return item, err
 	})
@@ -242,7 +247,7 @@ func readReport(ctx context.Context, tx pgx.Tx, track Track, period Period, allo
 	}
 	report.Total = len(report.Items)
 	for _, item := range report.Items {
-		if item.Score != nil {
+		if item.Status != ItemUnassessed {
 			report.Answered++
 		}
 	}

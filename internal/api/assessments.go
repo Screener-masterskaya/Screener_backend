@@ -23,6 +23,7 @@ type AssessmentStore interface {
 	ListTracks(context.Context, uuid.UUID) ([]assessment.Track, error)
 	Get(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error)
 	GetForProfile(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error)
+	GetReadiness(context.Context, uuid.UUID, uuid.UUID, assessment.Period, *int) (assessment.ReadinessReport, error)
 	Save(context.Context, uuid.UUID, uuid.UUID, assessment.Period, []assessment.Answer) (assessment.Report, error)
 }
 
@@ -39,6 +40,7 @@ func RegisterAssessmentRoutes(r chi.Router, store AssessmentStore, log *slog.Log
 	writable := r.With(demosession.RequireWritable(demoWriteForbidden))
 	r.Get("/api/v1/manager/team", h.team)
 	r.Get("/api/v1/me/profile", h.profile)
+	r.Get("/api/v1/me/readiness", h.readiness)
 	r.Get("/api/v1/me/user-matrices", h.tracks)
 	writable.Post("/api/v1/me/user-matrices", h.tracks)
 	r.Get("/api/v1/me/user-matrices/{trackID}/self-assessment", h.report)
