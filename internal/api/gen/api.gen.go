@@ -1124,6 +1124,9 @@ type Conflict = Problem
 // DemoReadOnly RFC 9457 Problem Details с расширениями API
 type DemoReadOnly = Problem
 
+// DictionaryWriteForbidden RFC 9457 Problem Details с расширениями API
+type DictionaryWriteForbidden = Problem
+
 // Forbidden defines model for Forbidden.
 type Forbidden = AgentProblem
 
@@ -2533,6 +2536,15 @@ type DemoReadOnlyApplicationProblemPlusJSONResponse struct {
 	Headers DemoReadOnlyResponseHeaders
 }
 
+type DictionaryWriteForbiddenResponseHeaders struct {
+	XRequestID string
+}
+type DictionaryWriteForbiddenApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers DictionaryWriteForbiddenResponseHeaders
+}
+
 type ForbiddenResponseHeaders struct {
 	XRequestID string
 }
@@ -3246,6 +3258,29 @@ func (response CreateSkillCategory400ApplicationProblemPlusJSONResponse) VisitCr
 	return err
 }
 
+type CreateSkillCategory403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory403ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSkillCategory409ApplicationProblemPlusJSONResponse struct {
 	ConflictApplicationProblemPlusJSONResponse
 }
@@ -3366,6 +3401,29 @@ func (response PatchSkillCategory400ApplicationProblemPlusJSONResponse) VisitPat
 		w.Header().Set("X-Request-ID", v)
 	}
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory403ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3614,6 +3672,29 @@ func (response CreateSkill400ApplicationProblemPlusJSONResponse) VisitCreateSkil
 	return err
 }
 
+type CreateSkill403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill403ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSkill404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -3750,6 +3831,29 @@ func (response PatchSkill400ApplicationProblemPlusJSONResponse) VisitPatchSkillR
 		w.Header().Set("X-Request-ID", v)
 	}
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill403ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

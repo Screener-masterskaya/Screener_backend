@@ -15,7 +15,7 @@ func resetConfigEnv(t *testing.T) {
 		"APP_ENV", "DEMO_MODE", "HTTP_ADDR", "HTTP_READ_TIMEOUT", "HTTP_WRITE_TIMEOUT",
 		"HTTP_IDLE_TIMEOUT", "HTTP_SHUTDOWN_TIMEOUT", "LOG_LEVEL", "LOG_FORMAT",
 		"METRICS_ADDR", "DATABASE_URL", "DB_MAX_CONNS", "DB_MAX_CONN_LIFETIME", "DB_CONNECT_TIMEOUT",
-		"AGENT_TOKEN", "AGENT_USER_ID", "AGENT_SCOPES",
+		"AGENT_TOKEN", "AGENT_USER_ID", "AGENT_SCOPES", "DICTIONARY_WRITE_TOKEN",
 	} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
@@ -47,6 +47,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Agent.Token != "" {
 		t.Errorf("Agent.Token = %q, want empty", cfg.Agent.Token)
 	}
+	if cfg.DictionaryWriteToken != "" {
+		t.Error("dictionary write token must be empty by default")
+	}
 	if len(cfg.Agent.Scopes) != 3 {
 		t.Errorf("Agent.Scopes = %v, want 3 default scopes", cfg.Agent.Scopes)
 	}
@@ -55,19 +58,20 @@ func TestLoadDefaults(t *testing.T) {
 func TestLoadOverrides(t *testing.T) {
 	resetConfigEnv(t)
 	for name, value := range map[string]string{
-		"APP_ENV":               "production",
-		"DEMO_MODE":             "true",
-		"HTTP_ADDR":             ":8000",
-		"HTTP_READ_TIMEOUT":     "1s",
-		"HTTP_WRITE_TIMEOUT":    "2s",
-		"HTTP_IDLE_TIMEOUT":     "3s",
-		"HTTP_SHUTDOWN_TIMEOUT": "4s",
-		"LOG_LEVEL":             "warn",
-		"LOG_FORMAT":            "json",
-		"METRICS_ADDR":          ":9000",
-		"DB_MAX_CONNS":          "5",
-		"DB_MAX_CONN_LIFETIME":  "45m",
-		"DB_CONNECT_TIMEOUT":    "2s",
+		"APP_ENV":                "production",
+		"DEMO_MODE":              "true",
+		"HTTP_ADDR":              ":8000",
+		"HTTP_READ_TIMEOUT":      "1s",
+		"HTTP_WRITE_TIMEOUT":     "2s",
+		"HTTP_IDLE_TIMEOUT":      "3s",
+		"HTTP_SHUTDOWN_TIMEOUT":  "4s",
+		"LOG_LEVEL":              "warn",
+		"LOG_FORMAT":             "json",
+		"METRICS_ADDR":           ":9000",
+		"DB_MAX_CONNS":           "5",
+		"DB_MAX_CONN_LIFETIME":   "45m",
+		"DB_CONNECT_TIMEOUT":     "2s",
+		"DICTIONARY_WRITE_TOKEN": "test-dictionary-token",
 	} {
 		t.Setenv(name, value)
 	}
@@ -87,6 +91,9 @@ func TestLoadOverrides(t *testing.T) {
 	wantPool := PostgresPool{5, 45 * time.Minute, 2 * time.Second}
 	if cfg.Postgres != wantPool {
 		t.Errorf("Postgres = %+v, want %+v", cfg.Postgres, wantPool)
+	}
+	if cfg.DictionaryWriteToken != "test-dictionary-token" {
+		t.Error("dictionary write token did not match the environment")
 	}
 }
 

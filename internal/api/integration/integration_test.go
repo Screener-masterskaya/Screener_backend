@@ -187,13 +187,15 @@ func prepareIntegration(t *testing.T) {
 	}
 }
 
+const dictionaryWriteToken = "integration-dictionary-token"
+
 func newRouter(t *testing.T) http.Handler {
 	t.Helper()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := chi.NewRouter()
 	router.Use(httpmw.RequestID)
-	api.New(service.New(repository.New(testPool)), nil, log).Register(router, writeSchemas)
+	api.New(service.New(repository.New(testPool)), nil, log).Register(router, writeSchemas, dictionaryWriteToken)
 	return router
 }
 
@@ -227,6 +229,7 @@ func TestDictionaryWrites(t *testing.T) {
 	write := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("X-Dictionary-Token", dictionaryWriteToken)
 		req.Header.Set("Content-Type", "application/json")
 		if method == http.MethodPatch {
 			req.Header.Set("Content-Type", "application/merge-patch+json")
@@ -234,6 +237,8 @@ func TestDictionaryWrites(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		require.Equal(t, status, rec.Code, rec.Body.String())
+		require.NotContains(t, rec.Body.String(), dictionaryWriteToken)
+		require.NotContains(t, fmt.Sprint(rec.Header()), dictionaryWriteToken)
 		return rec
 	}
 
@@ -292,6 +297,7 @@ func TestDictionaryWrites(t *testing.T) {
 	write(http.MethodPatch, skillPath, `{"description":"`+strings.Repeat("x", 1<<20)+`"}`, http.StatusRequestEntityTooLarge)
 	write(http.MethodPost, "/api/v1/skills", createSkill, http.StatusConflict)
 	patch := httptest.NewRequest(http.MethodPatch, skillPath, strings.NewReader(`{"name":"Application Security","active":false}`))
+	patch.Header.Set("X-Dictionary-Token", dictionaryWriteToken)
 	patch.Header.Set("Content-Type", "text/plain")
 	patchResponse := httptest.NewRecorder()
 	router.ServeHTTP(patchResponse, patch)

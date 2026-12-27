@@ -81,7 +81,7 @@ func NewApp(
 		return nil, fmt.Errorf("init web UI: %w", err)
 	}
 
-	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas, webOptions.ReadCard, webOptions.HomeMiddleware)
+	handler := newRouter(log, healthHandler, webHandler, httpMetrics, dictionaryService, matrixReader, writeSchemas, cfg.DictionaryWriteToken, webOptions.ReadCard, webOptions.HomeMiddleware)
 
 	if demoStore != nil && assessmentStore != nil {
 		api.RegisterAssessmentRoutes(handler.With(webOptions.HomeMiddleware), assessmentStore, log, demosession.UserID)
