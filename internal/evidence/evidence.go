@@ -134,6 +134,7 @@ type LinkInput struct {
 type Match struct {
 	ID               uuid.UUID
 	SkillID          *uuid.UUID
+	SkillName        *string
 	RequirementID    *uuid.UUID
 	TrackID          *uuid.UUID
 	VersionID        *uuid.UUID
@@ -149,6 +150,7 @@ type Match struct {
 // SkillLink is a confirmed link to a dictionary skill.
 type SkillLink struct {
 	SkillID   uuid.UUID
+	SkillName string
 	MatchID   uuid.UUID // the proposal this link confirmed
 	CreatedBy uuid.UUID
 }
@@ -159,6 +161,7 @@ type RequirementLink struct {
 	TrackID          uuid.UUID
 	VersionID        uuid.UUID
 	SkillID          uuid.UUID
+	SkillName        string
 	Criterion        string // the requirement text when the match was made
 	OverrideID       *uuid.UUID
 	OverrideRevision *int
@@ -172,6 +175,7 @@ type Evidence struct {
 	UserID    uuid.UUID
 	CreatedBy uuid.UUID
 	Fields
+	FactTypeName string
 	Source       string
 	ExternalID   *string
 	Status       Status
