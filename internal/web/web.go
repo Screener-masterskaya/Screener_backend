@@ -110,8 +110,12 @@ type Handler struct {
 // New parses all templates once. A broken template fails here, at startup,
 // instead of on the first request that uses it.
 func New(log *slog.Logger, opts Options) (*Handler, error) {
-	base, err := template.New("").Funcs(template.FuncMap{"dict": dict, "scoreIs": scoreIs, "teamCardURL": teamCardURL}).
-		ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html")
+	base, err := template.New("").Funcs(template.FuncMap{
+		"dict":             dict,
+		"scoreIs":          scoreIs,
+		"teamCardURL":      teamCardURL,
+		"availableForItem": availableForItem,
+	}).ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout: %w", err)
 	}

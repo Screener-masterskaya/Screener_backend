@@ -88,22 +88,14 @@ func (h assessmentHandler) tracks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h assessmentHandler) report(w http.ResponseWriter, r *http.Request) {
-	owner, err := h.owner(w, r)
-	if err != nil {
+	owner, trackID, period, ok := h.reportParams(w, r)
+	if !ok {
 		return
 	}
-	trackID, err := uuid.Parse(chi.URLParam(r, "trackID"))
-	if err != nil || trackID == uuid.Nil {
-		writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_track_id", "track ID must be a UUID")
-		return
-	}
-	query := r.URL.Query()
-	period, err := assessment.ParsePeriod(query.Get("period"), query.Get("period_from"), query.Get("period_to"))
-	if err != nil {
-		writeAssessmentProblem(w, r, http.StatusBadRequest, "invalid_period", err.Error())
-		return
-	}
-	var report assessment.Report
+	var (
+		report assessment.Report
+		err    error
+	)
 	if r.Method == http.MethodPatch {
 		var input struct {
 			Items []assessment.Answer `json:"items"`

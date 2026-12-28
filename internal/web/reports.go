@@ -321,3 +321,23 @@ func (h *Handler) reportSaveError(w http.ResponseWriter, r *http.Request, messag
 func scoreIs(score *int, value int) bool {
 	return score != nil && *score == value
 }
+
+func availableForItem(item assessment.Item, all []evidence.Evidence) []evidence.Evidence {
+	if len(all) == 0 {
+		return nil
+	}
+	if len(item.Evidence) == 0 {
+		return all
+	}
+	attached := make(map[uuid.UUID]struct{}, len(item.Evidence))
+	for _, ev := range item.Evidence {
+		attached[ev.EvidenceID] = struct{}{}
+	}
+	var out []evidence.Evidence
+	for _, ev := range all {
+		if _, ok := attached[ev.ID]; !ok {
+			out = append(out, ev)
+		}
+	}
+	return out
+}

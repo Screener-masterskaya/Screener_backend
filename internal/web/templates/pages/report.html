@@ -97,11 +97,12 @@
       {{else}}
       <p class="mt-1 text-slate-500">Факты не прикреплены.</p>
       {{end}}
-      {{if and (not $readOnly) $.Data.AvailableEvidence}}
+      {{$choices := availableForItem . $.Data.AvailableEvidence}}
+      {{if and (not $readOnly) $choices}}
       <form method="post" action="{{printf "/reports/%s/items/%s/evidence?%s" $report.Track.ID .RequirementID $.Data.Query}}" class="mt-2 flex flex-wrap items-center gap-2">
         <select name="evidence_id" class="input" required>
           <option value="">Выберите факт…</option>
-          {{range $.Data.AvailableEvidence}}
+          {{range $choices}}
           <option value="{{.ID}}">{{.Title}} ({{.PeriodFrom.Format "2006-01-02"}} - {{.PeriodTo.Format "2006-01-02"}})</option>
           {{end}}
         </select>

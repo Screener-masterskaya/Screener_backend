@@ -341,13 +341,18 @@ func equalOptString(a, b *string) bool {
 
 func snapshotEvidenceRevision(ctx context.Context, tx pgx.Tx, evidenceID uuid.UUID) (uuid.UUID, error) {
 	var cur evidenceSnapshot
+	// Lock the evidence row exclusively so concurrent submits for the same fact
+	// serialize revision numbering instead of racing on UNIQUE (evidence_id, revision).
 	err := tx.QueryRow(ctx, `
 		SELECT title, description, fact_type_id, period_from, period_to, source, source_url, status, created_by
-		FROM evidence WHERE id = $1 FOR SHARE`, evidenceID).Scan(
+		FROM evidence WHERE id = $1 FOR UPDATE`, evidenceID).Scan(
 		&cur.title, &cur.description, &cur.factTypeID, &cur.periodFrom, &cur.periodTo,
 		&cur.source, &cur.sourceURL, &cur.status, &cur.createdBy)
 	if err != nil {
 		return uuid.Nil, err
+	}
+	if cur.status != "accepted" && cur.status != "edited" {
+		return uuid.Nil, fmt.Errorf("%w: status is %s", ErrEvidenceNotUsable, cur.status)
 	}
 
 	var prevID uuid.UUID

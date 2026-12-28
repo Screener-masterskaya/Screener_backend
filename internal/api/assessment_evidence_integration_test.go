@@ -141,9 +141,10 @@ func TestAssessmentItemEvidenceLifecycle(t *testing.T) {
 	require.Equal(t, "Original description", *report.Items[0].Evidence[0].Description)
 	require.Equal(t, "accepted", report.Items[0].Evidence[0].Status)
 
-	// Deleting a fact used in a submitted assessment is rejected with 409 evidence_in_use.
+	// Deleting a fact used in a submitted assessment is rejected with 409 conflict.
 	delRec := doJSON(t, w.owner, http.MethodDelete, "/api/v1/evidence/"+accepted.Id.String(), nil, http.StatusConflict)
-	require.Contains(t, delRec.Body.String(), "evidence_in_use")
+	require.Contains(t, delRec.Body.String(), `"code":"conflict"`)
+	require.Contains(t, delRec.Body.String(), "submitted assessment")
 
 	// Unused suggested fact is deleted as before.
 	doJSON(t, w.owner, http.MethodDelete, "/api/v1/evidence/"+unusedSuggestedID.String(), nil, http.StatusNoContent)
@@ -155,4 +156,45 @@ func TestAssessmentItemEvidenceLifecycle(t *testing.T) {
 	doJSON(t, w.owner, http.MethodPost, attachPath, map[string]any{"evidence_id": accepted.Id}, http.StatusConflict)
 	doJSON(t, w.owner, http.MethodDelete, detachPath, nil, http.StatusConflict)
 	doJSON(t, w.owner, http.MethodPost, submitPath, nil, http.StatusConflict)
+
+	// Submitting a second period after editing the fact pins revision 2 without touching 2026-Q4.
+	q1Query := "?period=2027-Q1"
+	doJSON(t, w.owner, http.MethodPatch, reportBase+q1Query, map[string]any{
+		"items": []assessment.Answer{{RequirementID: w.sqlReq, Score: &score}},
+	}, http.StatusOK)
+	doJSON(t, w.owner, http.MethodPost, reportBase+"/items/"+w.sqlReq.String()+"/evidence"+q1Query,
+		map[string]any{"evidence_id": accepted.Id}, http.StatusOK)
+	rec = doJSON(t, w.owner, http.MethodPost, reportBase+"/submit"+q1Query, nil, http.StatusOK)
+	report = assessment.Report{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &report))
+	require.Len(t, report.Items[0].Evidence, 1)
+	require.Equal(t, 2, *report.Items[0].Evidence[0].Revision)
+	require.Equal(t, "Updated title", report.Items[0].Evidence[0].Title)
+	require.Equal(t, "edited", report.Items[0].Evidence[0].Status)
+
+	rec = doJSON(t, w.owner, http.MethodGet, reportBase+periodQuery, nil, http.StatusOK)
+	report = assessment.Report{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &report))
+	require.Equal(t, 1, *report.Items[0].Evidence[0].Revision)
+	require.Equal(t, "Original title", report.Items[0].Evidence[0].Title)
+	require.Equal(t, "accepted", report.Items[0].Evidence[0].Status)
+
+	// Attach the fact to a third period draft, then withdraw it:
+	// - withdrawing is allowed and does not mutate past submitted snapshots;
+	// - submitting the draft with a now-rejected fact is rejected with 422.
+	q2Query := "?period=2027-Q2"
+	doJSON(t, w.owner, http.MethodPatch, reportBase+q2Query, map[string]any{
+		"items": []assessment.Answer{{RequirementID: w.sqlReq, Score: &score}},
+	}, http.StatusOK)
+	doJSON(t, w.owner, http.MethodPost, reportBase+"/items/"+w.sqlReq.String()+"/evidence"+q2Query,
+		map[string]any{"evidence_id": accepted.Id}, http.StatusOK)
+
+	doJSON(t, w.owner, http.MethodPost, "/api/v1/evidence/"+accepted.Id.String()+"/withdraw", map[string]any{"reason": "outdated"}, http.StatusOK)
+
+	rec = doJSON(t, w.owner, http.MethodGet, reportBase+periodQuery, nil, http.StatusOK)
+	report = assessment.Report{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &report))
+	require.Equal(t, "accepted", report.Items[0].Evidence[0].Status)
+
+	doJSON(t, w.owner, http.MethodPost, reportBase+"/submit"+q2Query, nil, http.StatusUnprocessableEntity)
 }

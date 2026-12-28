@@ -186,7 +186,7 @@ func TestGapsDisplaysReadinessPolicyExamples(t *testing.T) {
 }
 
 func TestReportEvidenceAndSubmitUI(t *testing.T) {
-	track, requirement, evID := uuid.New(), uuid.New(), uuid.New()
+	track, requirement, evID, otherEvID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	one := 1
 	rev := 1
 	store := &reportTestStore{
@@ -212,15 +212,26 @@ func TestReportEvidenceAndSubmitUI(t *testing.T) {
 				}},
 			}},
 		},
-		available: []evidence.Evidence{{
-			ID: evID,
-			Fields: evidence.Fields{
-				Title:      "PR миграции",
-				PeriodFrom: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
-				PeriodTo:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		available: []evidence.Evidence{
+			{
+				ID: evID,
+				Fields: evidence.Fields{
+					Title:      "PR миграции",
+					PeriodFrom: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+					PeriodTo:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+				},
+				Status: evidence.StatusAccepted,
 			},
-			Status: evidence.StatusAccepted,
-		}},
+			{
+				ID: otherEvID,
+				Fields: evidence.Fields{
+					Title:      "Второй факт",
+					PeriodFrom: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+					PeriodTo:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+				},
+				Status: evidence.StatusAccepted,
+			},
+		},
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	h, err := New(log, Options{
@@ -239,6 +250,9 @@ func TestReportEvidenceAndSubmitUI(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	body := rec.Body.String()
 	require.Contains(t, body, "PR миграции")
+	require.Contains(t, body, "Второй факт")
+	require.NotContains(t, body, `option value="`+evID.String()+`"`)
+	require.Contains(t, body, `option value="`+otherEvID.String()+`"`)
 	require.Contains(t, body, "Прикрепить")
 	require.Contains(t, body, "Открепить")
 	require.Contains(t, body, "Отправить отчёт")
