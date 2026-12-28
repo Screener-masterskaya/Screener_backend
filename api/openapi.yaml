@@ -316,6 +316,8 @@ paths:
         Создаёт активный навык. Для `system` владелец отсутствует, для
         `organization` и `personal` нужен `owner_id`.
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -334,6 +336,8 @@ paths:
                 $ref: '#/components/schemas/Skill'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -356,6 +360,8 @@ paths:
         Оба перехода сохраняют ID и существующие связи. Поле `key` в PATCH даёт `400`,
         даже если значение совпадает с текущим или равно `null`.
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -371,6 +377,8 @@ paths:
                 $ref: '#/components/schemas/Skill'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -409,6 +417,8 @@ paths:
       operationId: createSkillCategory
       summary: Создать категорию навыков
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -427,6 +437,8 @@ paths:
                 $ref: '#/components/schemas/SkillCategory'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '409':
           $ref: '#/components/responses/Conflict'
         '413':
@@ -445,6 +457,8 @@ paths:
         Меняет название системной категории.
         Поле `key` в PATCH даёт `400`, даже если значение совпадает с текущим или равно `null`.
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -460,6 +474,8 @@ paths:
                 $ref: '#/components/schemas/SkillCategory'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1224,6 +1240,11 @@ components:
       schema:
         type: string
   securitySchemes:
+    DictionaryWriteToken:
+      type: apiKey
+      in: header
+      name: X-Dictionary-Token
+      description: Токен записи справочника из DICTIONARY_WRITE_TOKEN.
     demoSession:
       type: apiKey
       in: cookie
@@ -1236,6 +1257,17 @@ components:
         Агентский токен Screener с префиксом scr_. Обязательные scopes
         перечислены в x-required-scopes каждой операции.
   responses:
+    DictionaryWriteForbidden:
+      description: |
+        `dictionary_write_disabled`, если запись отключена.
+        `dictionary_token_invalid`, если заголовок отсутствует или токен неверен.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     DemoReadOnly:
       description: Демонстрационные данные доступны только для просмотра.
       headers:

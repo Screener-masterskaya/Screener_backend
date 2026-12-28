@@ -27,7 +27,7 @@ func cardRouter(t *testing.T, read manager.ReadCard) http.Handler {
 	r.Use(httpmw.RequestID)
 	h := api.New(nil, nil, slog.Default())
 	h.ReadCard = read
-	h.Register(r, nil)
+	h.Register(r, nil, "")
 	pages, err := web.New(slog.Default(), web.Options{ReadCard: read})
 	require.NoError(t, err)
 	pages.Routes(r)

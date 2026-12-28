@@ -65,7 +65,7 @@ func newTestRouter(t *testing.T, service api.DictionaryService) http.Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := chi.NewRouter()
 	router.Use(httpmw.RequestID)
-	api.New(service, nil, log).Register(router, nil)
+	api.New(service, nil, log).Register(router, nil, "")
 	return router
 }
 

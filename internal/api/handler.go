@@ -48,14 +48,14 @@ func New(service DictionaryService, matrixReader catalog.Reader, log *slog.Logge
 }
 
 // Register mounts the generated /api/v1 routes.
-func (h *Handler) Register(r chi.Router, writeSchemas DictionaryWriteSchemas) {
+func (h *Handler) Register(r chi.Router, writeSchemas DictionaryWriteSchemas, dictionaryWriteToken string) {
 	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.handleRequestError,
 		ResponseErrorHandlerFunc: h.handleResponseError,
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(jsonCharset, h.checkRoute)
+		r.Use(jsonCharset, h.checkRoute, requireDictionaryWriteToken(writeSchemas, dictionaryWriteToken))
 		options := gen.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: h.handleRequestError,
