@@ -7,6 +7,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -19,8 +20,10 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
+	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
@@ -49,6 +52,11 @@ var (
 	uiKitNav    = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
 )
 
+// EvidenceLister lists the owner's evidence facts for attaching them to draft assessments.
+type EvidenceLister interface {
+	List(ctx context.Context, userID uuid.UUID, f evidence.Filter) (evidence.Page, error)
+}
+
 // Options configures the UI.
 type Options struct {
 	// UIKit enables the /ui-kit component showcase and its menu entry.
@@ -60,6 +68,7 @@ type Options struct {
 	// HomeMiddleware establishes an owner for reports and for the non-demo home page.
 	HomeMiddleware  func(http.Handler) http.Handler
 	AssessmentStore AssessmentStore
+	EvidenceLister  EvidenceLister
 	DemoMode        bool
 	DemoStore       demosession.Store
 	SecureCookies   bool
@@ -89,6 +98,7 @@ type Handler struct {
 	uiKit            bool
 	nav              []navItem
 	reportStore      AssessmentStore
+	evidenceLister   EvidenceLister
 	reportMiddleware func(http.Handler) http.Handler
 	matrixReader     catalog.Reader
 	readCard         manager.ReadCard
@@ -144,6 +154,7 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		matrixReader:     opts.MatrixReader,
 		readCard:         opts.ReadCard,
 		reportStore:      opts.AssessmentStore,
+		evidenceLister:   opts.EvidenceLister,
 		reportMiddleware: opts.HomeMiddleware,
 		static:           http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
 		uiKit:            opts.UIKit,

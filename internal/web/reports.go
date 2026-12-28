@@ -14,6 +14,7 @@ import (
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/assessment"
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
+	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
 )
@@ -35,6 +36,9 @@ func (h *Handler) reportRoutes(r chi.Router) {
 	r.Get("/reports/{trackID}/profile", h.showProfile)
 	r.Get("/reports/{trackID}/gaps", h.showGaps)
 	writable.Post("/reports/{trackID}/items/{requirementID}", h.saveReportItem)
+	writable.Post("/reports/{trackID}/items/{requirementID}/evidence", h.attachReportEvidence)
+	writable.Post("/reports/{trackID}/items/{requirementID}/evidence/{evidenceID}/detach", h.detachReportEvidence)
+	writable.Post("/reports/{trackID}/submit", h.submitReport)
 }
 
 func (h *Handler) newReport(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +137,10 @@ func (h *Handler) showReport(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	h.renderReportPage(w, r, http.StatusOK, owner, track, period, "")
+}
+
+func (h *Handler) renderReportPage(w http.ResponseWriter, r *http.Request, status int, owner, track uuid.UUID, period assessment.Period, errMsg string) {
 	report, err := h.reportStore.Get(r.Context(), owner, track, period)
 	if errors.Is(err, assessment.ErrNotFound) {
 		http.NotFound(w, r)
@@ -142,6 +150,18 @@ func (h *Handler) showReport(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
+	var available []evidence.Evidence
+	if report.Status != "submitted" && h.evidenceLister != nil {
+		page, err := h.evidenceLister.List(r.Context(), owner, evidence.Filter{
+			Statuses: []evidence.Status{evidence.StatusAccepted, evidence.StatusEdited},
+			Limit:    200,
+		})
+		if err != nil {
+			h.serverError(w, r, err)
+			return
+		}
+		available = page.Items
+	}
 	var groups []reportGroup
 	for i, item := range report.Items {
 		if i == 0 || item.GroupID != report.Items[i-1].GroupID {
@@ -150,11 +170,94 @@ func (h *Handler) showReport(w http.ResponseWriter, r *http.Request) {
 		group := &groups[len(groups)-1]
 		group.Items = append(group.Items, item)
 	}
-	h.render(w, r, http.StatusOK, "report", "Отчёт по навыкам", struct {
-		Report assessment.Report
-		Groups []reportGroup
-		Query  string
-	}{report, groups, reportQuery(period)})
+	h.render(w, r, status, "report", "Отчёт по навыкам", struct {
+		Report            assessment.Report
+		Groups            []reportGroup
+		Query             string
+		AvailableEvidence []evidence.Evidence
+		Error             string
+	}{report, groups, reportQuery(period), available, errMsg})
+}
+
+func (h *Handler) attachReportEvidence(w http.ResponseWriter, r *http.Request) {
+	owner, track, period, ok := reportRequest(r)
+	requirement, err := uuid.Parse(chi.URLParam(r, "requirementID"))
+	if !ok || err != nil || requirement == uuid.Nil {
+		http.NotFound(w, r)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil {
+		h.renderReportPage(w, r, http.StatusBadRequest, owner, track, period, "Не удалось прочитать форму.")
+		return
+	}
+	evidenceID, err := uuid.Parse(r.PostForm.Get("evidence_id"))
+	if err != nil || evidenceID == uuid.Nil {
+		h.renderReportPage(w, r, http.StatusBadRequest, owner, track, period, "Выберите факт для прикрепления.")
+		return
+	}
+	_, err = h.reportStore.AttachEvidence(r.Context(), owner, track, period, requirement, evidenceID)
+	switch {
+	case errors.Is(err, assessment.ErrNotFound), errors.Is(err, assessment.ErrEvidenceNotFound):
+		h.renderReportPage(w, r, http.StatusNotFound, owner, track, period, "Факт или черновик отчёта не найден.")
+	case errors.Is(err, assessment.ErrNotDraft):
+		h.renderReportPage(w, r, http.StatusConflict, owner, track, period, "Отправленный отчёт нельзя изменять.")
+	case errors.Is(err, assessment.ErrEvidenceNotUsable):
+		h.renderReportPage(w, r, http.StatusUnprocessableEntity, owner, track, period, "К оценке можно прикрепить только принятый или отредактированный факт.")
+	case errors.Is(err, assessment.ErrInvalidItems):
+		h.renderReportPage(w, r, http.StatusBadRequest, owner, track, period, "Требование не принадлежит этому отчёту.")
+	case err != nil:
+		h.log.ErrorContext(r.Context(), "attach report evidence", "request_id", httpmw.RequestIDFromContext(r.Context()))
+		h.renderReportPage(w, r, http.StatusInternalServerError, owner, track, period, "Не удалось прикрепить факт. Повторите попытку.")
+	default:
+		http.Redirect(w, r, "/reports/"+track.String()+"?"+reportQuery(period), http.StatusSeeOther)
+	}
+}
+
+func (h *Handler) detachReportEvidence(w http.ResponseWriter, r *http.Request) {
+	owner, track, period, ok := reportRequest(r)
+	requirement, reqErr := uuid.Parse(chi.URLParam(r, "requirementID"))
+	evidenceID, evErr := uuid.Parse(chi.URLParam(r, "evidenceID"))
+	if !ok || reqErr != nil || evErr != nil || requirement == uuid.Nil || evidenceID == uuid.Nil {
+		http.NotFound(w, r)
+		return
+	}
+	_, err := h.reportStore.DetachEvidence(r.Context(), owner, track, period, requirement, evidenceID)
+	switch {
+	case errors.Is(err, assessment.ErrNotFound):
+		h.renderReportPage(w, r, http.StatusNotFound, owner, track, period, "Черновик отчёта не найден.")
+	case errors.Is(err, assessment.ErrNotDraft):
+		h.renderReportPage(w, r, http.StatusConflict, owner, track, period, "Отправленный отчёт нельзя изменять.")
+	case errors.Is(err, assessment.ErrInvalidItems):
+		h.renderReportPage(w, r, http.StatusBadRequest, owner, track, period, "Требование не принадлежит этому отчёту.")
+	case err != nil:
+		h.log.ErrorContext(r.Context(), "detach report evidence", "request_id", httpmw.RequestIDFromContext(r.Context()))
+		h.renderReportPage(w, r, http.StatusInternalServerError, owner, track, period, "Не удалось открепить факт. Повторите попытку.")
+	default:
+		http.Redirect(w, r, "/reports/"+track.String()+"?"+reportQuery(period), http.StatusSeeOther)
+	}
+}
+
+func (h *Handler) submitReport(w http.ResponseWriter, r *http.Request) {
+	owner, track, period, ok := reportRequest(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	_, err := h.reportStore.Submit(r.Context(), owner, track, period)
+	switch {
+	case errors.Is(err, assessment.ErrNotFound):
+		h.renderReportPage(w, r, http.StatusNotFound, owner, track, period, "Черновик отчёта не найден.")
+	case errors.Is(err, assessment.ErrNotDraft):
+		h.renderReportPage(w, r, http.StatusConflict, owner, track, period, "Отчёт уже отправлен.")
+	case errors.Is(err, assessment.ErrIncomplete):
+		h.renderReportPage(w, r, http.StatusConflict, owner, track, period, "Перед отправкой заполните все требования или укажите N/A с причиной.")
+	case err != nil:
+		h.log.ErrorContext(r.Context(), "submit report", "request_id", httpmw.RequestIDFromContext(r.Context()))
+		h.renderReportPage(w, r, http.StatusInternalServerError, owner, track, period, "Не удалось отправить отчёт. Повторите попытку.")
+	default:
+		http.Redirect(w, r, "/reports/"+track.String()+"?"+reportQuery(period), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) saveReportItem(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +294,8 @@ func (h *Handler) saveReportItem(w http.ResponseWriter, r *http.Request) {
 	}
 	report, err := h.reportStore.Save(r.Context(), owner, track, period, []assessment.Answer{answer})
 	switch {
+	case errors.Is(err, assessment.ErrNotDraft):
+		h.reportSaveError(w, r, "Отправленный отчёт нельзя изменять.")
 	case errors.Is(err, assessment.ErrInvalidItems):
 		h.reportSaveError(w, r, "Ответ не сохранён. Проверьте оценку и требование.")
 	case errors.Is(err, assessment.ErrNotFound):

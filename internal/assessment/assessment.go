@@ -12,9 +12,13 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("track or assessment not found")
-	ErrInvalidTrack = errors.New("matrix version or levels are invalid")
-	ErrInvalidItems = errors.New("assessment items are invalid")
+	ErrNotFound          = errors.New("track or assessment not found")
+	ErrInvalidTrack      = errors.New("matrix version or levels are invalid")
+	ErrInvalidItems      = errors.New("assessment items are invalid")
+	ErrNotDraft          = errors.New("assessment is not a draft")
+	ErrIncomplete        = errors.New("assessment has unassessed items")
+	ErrEvidenceNotFound  = errors.New("evidence not found")
+	ErrEvidenceNotUsable = errors.New("evidence is not usable for assessment")
 )
 
 type Period struct {
@@ -70,28 +74,46 @@ type Answer struct {
 	NAReason      string     `json:"na_reason,omitempty"`
 }
 
+// ItemEvidence describes an evidence fact attached to an assessment item.
+// For submitted assessments the fields reflect the captured evidence revision.
+type ItemEvidence struct {
+	EvidenceID  uuid.UUID  `json:"evidence_id"`
+	RevisionID  *uuid.UUID `json:"evidence_revision_id,omitempty"`
+	Revision    *int       `json:"revision,omitempty"`
+	Title       string     `json:"title"`
+	Description *string    `json:"description,omitempty"`
+	FactTypeID  uuid.UUID  `json:"fact_type_id"`
+	PeriodFrom  string     `json:"period_from"`
+	PeriodTo    string     `json:"period_to"`
+	Source      string     `json:"source"`
+	SourceURL   *string    `json:"source_url,omitempty"`
+	Status      string     `json:"status"`
+}
+
 type Item struct {
 	Answer
-	Criterion string    `json:"criterion_text"`
-	GroupID   uuid.UUID `json:"group_id"`
-	GroupName string    `json:"group_name"`
-	SkillID   uuid.UUID `json:"skill_id"`
-	SkillName string    `json:"skill_name"`
-	LevelID   uuid.UUID `json:"level_id"`
+	Criterion string         `json:"criterion_text"`
+	GroupID   uuid.UUID      `json:"group_id"`
+	GroupName string         `json:"group_name"`
+	SkillID   uuid.UUID      `json:"skill_id"`
+	SkillName string         `json:"skill_name"`
+	LevelID   uuid.UUID      `json:"level_id"`
+	Evidence  []ItemEvidence `json:"evidence"`
 }
 
 type Report struct {
-	ID         uuid.UUID `json:"id"`
-	Track      Track     `json:"user_matrix"`
-	Type       string    `json:"type"`
-	Status     string    `json:"status"`
-	PeriodFrom string    `json:"period_from"`
-	PeriodTo   string    `json:"period_to"`
-	Levels     []Level   `json:"levels"`
-	MaxLevel   int       `json:"max_level"`
-	Items      []Item    `json:"items"`
-	Answered   int       `json:"answered"`
-	Total      int       `json:"total"`
+	ID          uuid.UUID  `json:"id"`
+	Track       Track      `json:"user_matrix"`
+	Type        string     `json:"type"`
+	Status      string     `json:"status"`
+	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+	PeriodFrom  string     `json:"period_from"`
+	PeriodTo    string     `json:"period_to"`
+	Levels      []Level    `json:"levels"`
+	MaxLevel    int        `json:"max_level"`
+	Items       []Item     `json:"items"`
+	Answered    int        `json:"answered"`
+	Total       int        `json:"total"`
 }
 
 func validateAnswers(answers []Answer, maxLevel int) error {
