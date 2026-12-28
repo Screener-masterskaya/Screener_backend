@@ -252,6 +252,8 @@ func (h *Handler) submitReport(w http.ResponseWriter, r *http.Request) {
 		h.renderReportPage(w, r, http.StatusConflict, owner, track, period, "Отчёт уже отправлен.")
 	case errors.Is(err, assessment.ErrIncomplete):
 		h.renderReportPage(w, r, http.StatusConflict, owner, track, period, "Перед отправкой заполните все требования или укажите N/A с причиной.")
+	case errors.Is(err, assessment.ErrEvidenceNotUsable):
+		h.renderReportPage(w, r, http.StatusUnprocessableEntity, owner, track, period, "В черновике есть отозванные факты - открепите их перед отправкой.")
 	case err != nil:
 		h.log.ErrorContext(r.Context(), "submit report", "request_id", httpmw.RequestIDFromContext(r.Context()))
 		h.renderReportPage(w, r, http.StatusInternalServerError, owner, track, period, "Не удалось отправить отчёт. Повторите попытку.")

@@ -85,6 +85,9 @@
             <span>{{.Title}}</span>
             {{end}}
             <span class="text-xs text-slate-500">({{.PeriodFrom}} - {{.PeriodTo}}{{if .Revision}}, v{{.Revision}}{{end}})</span>
+            {{if and (not $readOnly) (ne .Status "accepted") (ne .Status "edited")}}
+            {{template "badge" dict "Text" "Отозван - открепите перед отправкой" "Tone" "danger"}}
+            {{end}}
           </div>
           {{if not $readOnly}}
           <form method="post" action="{{printf "/reports/%s/items/%s/evidence/%s/detach?%s" $report.Track.ID $item.RequirementID .EvidenceID $.Data.Query}}">

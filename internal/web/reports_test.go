@@ -26,12 +26,13 @@ import (
 
 type reportTestStore struct {
 	AssessmentStore
-	report     assessment.Report
-	readiness  assessment.ReadinessReport
-	attached   uuid.UUID
-	detached   uuid.UUID
-	submitted  bool
-	available  []evidence.Evidence
+	report    assessment.Report
+	readiness assessment.ReadinessReport
+	attached  uuid.UUID
+	detached  uuid.UUID
+	submitted bool
+	submitErr error
+	available []evidence.Evidence
 }
 
 func (s *reportTestStore) List(context.Context, uuid.UUID, evidence.Filter) (evidence.Page, error) {
@@ -49,6 +50,9 @@ func (s *reportTestStore) DetachEvidence(_ context.Context, _, _ uuid.UUID, _ as
 }
 
 func (s *reportTestStore) Submit(context.Context, uuid.UUID, uuid.UUID, assessment.Period) (assessment.Report, error) {
+	if s.submitErr != nil {
+		return assessment.Report{}, s.submitErr
+	}
 	s.submitted = true
 	s.report.Status = "submitted"
 	return s.report, nil
@@ -287,4 +291,55 @@ func TestReportEvidenceAndSubmitUI(t *testing.T) {
 	require.NotContains(t, body, "Прикрепить")
 	require.NotContains(t, body, "Открепить")
 	require.NotContains(t, body, "Отправить отчёт")
+}
+
+func TestReportWithdrawnEvidenceWarningAndSubmit422(t *testing.T) {
+	track, requirement, evID := uuid.New(), uuid.New(), uuid.New()
+	one := 1
+	store := &reportTestStore{
+		submitErr: assessment.ErrEvidenceNotUsable,
+		report: assessment.Report{
+			Track:    assessment.Track{ID: track},
+			Status:   "draft",
+			Total:    1,
+			Answered: 1,
+			MaxLevel: 4,
+			Levels:   []assessment.Level{{Score: 1, Name: "E1"}},
+			Items: []assessment.Item{{
+				Answer:    assessment.Answer{RequirementID: requirement, Score: &one, Status: assessment.ItemScored},
+				GroupName: "Данные",
+				SkillName: "SQL",
+				Criterion: "Пишет join",
+				Evidence: []assessment.ItemEvidence{{
+					EvidenceID: evID,
+					Title:      "Отозванный факт",
+					PeriodFrom: "2026-10-01",
+					PeriodTo:   "2026-12-31",
+					Source:     "github",
+					Status:     "rejected",
+				}},
+			}},
+		},
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	h, err := New(log, Options{
+		MatrixReader:    struct{ catalog.Reader }{},
+		HomeMiddleware:  demosession.Middleware(reportTestSession{}, log, false),
+		AssessmentStore: store,
+		EvidenceLister:  store,
+	})
+	require.NoError(t, err)
+	r := chi.NewRouter()
+	h.Routes(r)
+
+	pageURL := "/reports/" + track.String() + "?period=2026-Q4"
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, pageURL, nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "Отозван - открепите перед отправкой")
+
+	submitRes := httptest.NewRecorder()
+	r.ServeHTTP(submitRes, httptest.NewRequest(http.MethodPost, "/reports/"+track.String()+"/submit?period=2026-Q4", nil))
+	require.Equal(t, http.StatusUnprocessableEntity, submitRes.Code, submitRes.Body.String())
+	require.Contains(t, submitRes.Body.String(), "В черновике есть отозванные факты - открепите их перед отправкой.")
 }

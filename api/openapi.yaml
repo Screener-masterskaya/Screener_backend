@@ -147,6 +147,7 @@ paths:
         '403': {$ref: '#/components/responses/DemoReadOnly'}
         '404': {description: Трек или черновик отчёта отсутствует у владельца.}
         '409': {description: Отчёт уже отправлен или остались неоценённые требования.}
+        '422': {description: 'Один из прикреплённых фактов отозван и не может обосновывать новую оценку.'}
         '500': {$ref: '#/components/responses/Internal'}
   /api/v1/me/user-matrices/{trackID}/self-assessment/items/{requirementID}/evidence:
     parameters:
@@ -179,9 +180,9 @@ paths:
               schema: {"$ref":"#/components/schemas/DemoReport"}
         '400': {$ref: '#/components/responses/BadRequest'}
         '403': {$ref: '#/components/responses/DemoReadOnly'}
-        '404': {description: Трек, черновик или факт не найдены.}
+        '404': {description: 'Трек, черновик или факт не найдены.'}
         '409': {description: Отчёт уже отправлен.}
-        '422': {description: Факт в статусе, недопустимом для обоснования оценки.}
+        '422': {description: 'Факт в статусе, недопустимом для обоснования оценки.'}
         '500': {$ref: '#/components/responses/Internal'}
   /api/v1/me/user-matrices/{trackID}/self-assessment/items/{requirementID}/evidence/{evidenceID}:
     parameters:
