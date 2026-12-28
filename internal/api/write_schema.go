@@ -13,8 +13,6 @@ type dictionaryWriteRoute struct {
 	method string
 }
 
-const dictionaryWriteSecurityScheme = "DictionaryWriteToken"
-
 // DictionaryWriteSchemas хранит защищённые маршруты записи и схемы их тел запросов.
 type DictionaryWriteSchemas map[dictionaryWriteRoute]*openapi3.Schema
 
@@ -47,24 +45,8 @@ func LoadDictionaryWriteSchemas(filename string) (DictionaryWriteSchemas, error)
 			if content == nil || content.Schema == nil || content.Schema.Value == nil {
 				return nil, fmt.Errorf("dictionary OpenAPI schema missing for %s %s (%s)", method, path, mediaType)
 			}
-			if !requiresDictionaryWriteToken(operation.Security) {
-				return nil, fmt.Errorf("dictionary OpenAPI %s security must be required for %s %s", dictionaryWriteSecurityScheme, method, path)
-			}
 			schemas[dictionaryWriteRoute{path: path, method: method}] = content.Schema.Value
 		}
 	}
 	return schemas, nil
-}
-
-func requiresDictionaryWriteToken(security *openapi3.SecurityRequirements) bool {
-	if security == nil || len(*security) == 0 {
-		return false
-	}
-	// OpenAPI treats each entry as an alternative, so every entry must require the token.
-	for _, requirement := range *security {
-		if _, ok := requirement[dictionaryWriteSecurityScheme]; !ok {
-			return false
-		}
-	}
-	return true
 }

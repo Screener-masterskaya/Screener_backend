@@ -5,16 +5,37 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenAPIDictionaryWritesRequireToken(t *testing.T) {
+	const filename = "../../api/openapi.yaml"
+	spec, err := openapi3.NewLoader().LoadFromFile(filename)
+	require.NoError(t, err)
+	schemas, err := LoadDictionaryWriteSchemas(filename)
+	require.NoError(t, err)
+	require.NotEmpty(t, schemas)
+
+	for route := range schemas {
+		t.Run(route.method+" "+route.path, func(t *testing.T) {
+			operation := spec.Paths.Value(route.path).GetOperation(route.method)
+			require.NotNil(t, operation.Security)
+			require.NotEmpty(t, *operation.Security)
+			// Each entry is an alternative that must still require the token.
+			for _, requirement := range *operation.Security {
+				require.Contains(t, requirement, "DictionaryWriteToken")
+			}
+		})
+	}
+}
+
 func TestDictionaryWriteRoutesFollowOpenAPI(t *testing.T) {
 	const path = "/api/v1/example-dictionary"
-	const security = "      security:\n        - DictionaryWriteToken: []\n"
+	// Even with security omitted, the write route is loaded and protected at runtime.
 	const spec = `openapi: 3.0.3
 info:
   title: Dictionary API
@@ -23,7 +44,7 @@ paths:
   /api/v1/example-dictionary:
     post:
       tags: [dictionaries]
-` + security + `      requestBody:
+      requestBody:
         content:
           application/json:
             schema:
@@ -31,29 +52,7 @@ paths:
       responses:
         '204':
           description: Updated
-components:
-  securitySchemes:
-    DictionaryWriteToken:
-      type: apiKey
-      in: header
-      name: X-Dictionary-Token
 `
-
-	for _, test := range []struct {
-		name     string
-		security string
-	}{
-		{name: "missing"},
-		{name: "optional", security: security + "        - {}\n"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			filename := filepath.Join(t.TempDir(), "openapi.yaml")
-			withoutRequiredToken := strings.Replace(spec, security, test.security, 1)
-			require.NoError(t, os.WriteFile(filename, []byte(withoutRequiredToken), 0o600))
-			_, err := LoadDictionaryWriteSchemas(filename)
-			require.ErrorContains(t, err, "dictionary OpenAPI DictionaryWriteToken security must be required for POST "+path)
-		})
-	}
 
 	t.Run("new write requires a token", func(t *testing.T) {
 		filename := filepath.Join(t.TempDir(), "openapi.yaml")
