@@ -55,7 +55,7 @@ func (h *Handler) Register(r chi.Router, writeSchemas DictionaryWriteSchemas, di
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(jsonCharset, h.checkRoute, requireDictionaryWriteToken(dictionaryWriteToken))
+		r.Use(jsonCharset, h.checkRoute, requireDictionaryWriteToken(writeSchemas, dictionaryWriteToken))
 		options := gen.ChiServerOptions{
 			BaseRouter:       r,
 			ErrorHandlerFunc: h.handleRequestError,
