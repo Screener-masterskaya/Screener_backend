@@ -31,6 +31,7 @@ func (evidenceTestSession) CreateUser(context.Context, [sha256.Size]byte, time.T
 
 type evidenceTestStore struct {
 	items      []evidence.Evidence
+	next       *evidence.Cursor
 	accepted   bool
 	rejected   bool
 	edited     bool
@@ -56,7 +57,11 @@ func (s *evidenceTestStore) List(_ context.Context, _ uuid.UUID, f evidence.Filt
 			}
 		}
 	}
-	return evidence.Page{Items: items}, nil
+	page := evidence.Page{Items: items}
+	if f.After == nil {
+		page.Next = s.next
+	}
+	return page, nil
 }
 
 func (s *evidenceTestStore) find(id uuid.UUID) *evidence.Evidence {
@@ -175,13 +180,19 @@ func TestEvidenceQueueShowsCardAndPrimarySkill(t *testing.T) {
 	require.Contains(t, body, "Отклонить")
 	require.Contains(t, body, "Исправить")
 	require.Contains(t, body, `hx-post="/evidence/`)
+	require.Contains(t, body, "предложено: агент")
+	require.NotContains(t, body, "0193a1f0-6f4e-7c2a-9b31-2e6d0b8f4c13")
 	require.Len(t, store.lastFilter.Statuses, 1)
 	require.Equal(t, evidence.StatusSuggested, store.lastFilter.Statuses[0])
 }
 
 func TestEvidenceAchievementsPage(t *testing.T) {
 	factTypeID := uuid.New()
-	store := &evidenceTestStore{items: []evidence.Evidence{testEvidence(uuid.New(), factTypeID, evidence.StatusAccepted)}}
+	accepted := testEvidence(uuid.New(), factTypeID, evidence.StatusAccepted)
+	accepted.Title = "Принятое достижение"
+	edited := testEvidence(uuid.New(), factTypeID, evidence.StatusEdited)
+	edited.Title = "Исправленное достижение"
+	store := &evidenceTestStore{items: []evidence.Evidence{accepted, edited}}
 	router := newEvidenceTestRouter(t, store, []model.FactType{{ID: factTypeID, Key: "code-review", Name: "Code Review"}})
 
 	rec := httptest.NewRecorder()
@@ -190,9 +201,12 @@ func TestEvidenceAchievementsPage(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	body := rec.Body.String()
 	require.Contains(t, body, "Мои достижения")
-	require.Contains(t, body, "Спроектировал event-driven migration")
+	require.Contains(t, body, "Принятое достижение")
+	require.Contains(t, body, "Исправленное достижение")
 	require.Contains(t, body, "accepted")
+	require.Contains(t, body, "edited")
 	require.NotContains(t, body, "Принять")
+	require.ElementsMatch(t, []evidence.Status{evidence.StatusAccepted, evidence.StatusEdited}, store.lastFilter.Statuses)
 }
 
 func TestEvidenceEmptyQueueShowsMessage(t *testing.T) {
@@ -242,12 +256,12 @@ func TestEvidenceActionsUpdateQueueWithHTMX(t *testing.T) {
 
 	store.items = []evidence.Evidence{testEvidence(itemID, factTypeID, evidence.StatusSuggested)}
 	form := url.Values{
-		"title":        {"Исправленное достижение"},
-		"description":  {"Новое описание"},
+		"title":        {"  Исправленное достижение  "},
+		"description":  {"  Новое описание  "},
 		"fact_type_id": {newFactTypeID.String()},
 		"period_from":  {"2026-10-01"},
 		"period_to":    {"2026-12-31"},
-		"source_url":   {"https://example.com/pr/2"},
+		"source_url":   {"  https://example.com/pr/2  "},
 	}
 	edit := post("/evidence/"+itemID.String()+"/edit?status=suggested", form)
 	require.Equal(t, http.StatusOK, edit.Code, edit.Body.String())
@@ -258,4 +272,54 @@ func TestEvidenceActionsUpdateQueueWithHTMX(t *testing.T) {
 	require.Equal(t, newFactTypeID, store.editFields.FactTypeID)
 	require.Equal(t, "https://example.com/pr/2", *store.editFields.SourceURL)
 	require.Contains(t, edit.Body.String(), "Очередь пуста")
+
+	// An edited fact is an accepted one and must be visible on the achievements page.
+	achievements := httptest.NewRecorder()
+	router.ServeHTTP(achievements, httptest.NewRequest(http.MethodGet, "/evidence?status=accepted", nil))
+	require.Equal(t, http.StatusOK, achievements.Code, achievements.Body.String())
+	require.Contains(t, achievements.Body.String(), "Исправленное достижение")
+	require.Contains(t, achievements.Body.String(), "edited")
+}
+
+func TestEvidencePaginationUsesCursor(t *testing.T) {
+	factTypeID := uuid.New()
+	cursor := &evidence.Cursor{
+		CreatedAt: time.Date(2026, 12, 10, 12, 30, 0, 0, time.UTC),
+		ID:        uuid.New(),
+	}
+	store := &evidenceTestStore{
+		items: []evidence.Evidence{testEvidence(uuid.New(), factTypeID, evidence.StatusSuggested)},
+		next:  cursor,
+	}
+	router := newEvidenceTestRouter(t, store, []model.FactType{{ID: factTypeID, Key: "code-review", Name: "Code Review"}})
+
+	first := httptest.NewRecorder()
+	router.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/evidence?status=suggested", nil))
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	require.Contains(t, first.Body.String(), "Показать ещё")
+
+	nextURL := evidenceNextHref(evidence.StatusSuggested, cursor)
+	second := httptest.NewRecorder()
+	router.ServeHTTP(second, httptest.NewRequest(http.MethodGet, nextURL, nil))
+	require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+	require.NotNil(t, store.lastFilter.After)
+	require.Equal(t, cursor.ID, store.lastFilter.After.ID)
+	require.Equal(t, cursor.CreatedAt, store.lastFilter.After.CreatedAt)
+
+	bad := httptest.NewRecorder()
+	router.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, "/evidence?status=suggested&cursor=not-a-cursor", nil))
+	require.Equal(t, http.StatusBadRequest, bad.Code, bad.Body.String())
+}
+
+func TestEvidenceProposerLabel(t *testing.T) {
+	owner := uuid.New()
+	other := uuid.New()
+	skill := "SQL"
+	confidence := 0.9
+	views, _ := evidenceMatchViews([]evidence.Match{
+		{SkillName: &skill, Confidence: &confidence, ProposedBy: owner},
+		{SkillName: &skill, Confidence: &confidence, ProposedBy: other},
+	}, owner)
+	require.Equal(t, "вы", views[0].ProposedBy)
+	require.Equal(t, "агент", views[1].ProposedBy)
 }

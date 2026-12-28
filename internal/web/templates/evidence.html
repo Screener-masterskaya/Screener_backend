@@ -30,7 +30,7 @@
       <summary>Все предложенные компетенции ({{len .Matches}})</summary>
       <div class="mt-3 grid gap-1">
         {{range .Matches}}
-        <p><span class="font-medium">{{.SkillName}}</span>{{if .Confidence}} · {{.Confidence}}{{end}}{{if .Reason}} — {{.Reason}}{{end}} <span class="text-slate-500">· предложил {{.ProposedBy}}</span></p>
+        <p><span class="font-medium">{{.SkillName}}</span>{{if .Confidence}} · {{.Confidence}}{{end}}{{if .Reason}} — {{.Reason}}{{end}} <span class="text-slate-500">· предложено: {{.ProposedBy}}</span></p>
         {{end}}
       </div>
     </details>
@@ -77,6 +77,11 @@
   </article>
   {{else}}
   {{template "empty-state" dict "Title" .EmptyTitle "Text" .EmptyText}}
+  {{end}}
+  {{if .NextHref}}
+  <div class="mt-3">
+    <a class="btn btn-secondary" href="{{.NextHref}}">Показать ещё</a>
+  </div>
   {{end}}
 </div>
 {{end}}

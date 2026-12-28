@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -43,6 +45,7 @@ type evidencePageData struct {
 	ReadOnly       bool
 	EmptyTitle     string
 	EmptyText      string
+	NextHref       string
 }
 
 type evidenceCard struct {
@@ -97,13 +100,21 @@ func (h *Handler) showEvidence(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	after, ok := evidenceCursorFromRequest(r, status)
+	if !ok {
+		h.render(w, r, http.StatusBadRequest, "error", "Ошибка", map[string]any{
+			"Title": "Неверная ссылка на страницу",
+			"Text":  "Ссылка на страницу устарела. Вернитесь к началу списка.",
+		})
+		return
+	}
 
-	items, err := h.evidenceList(r, owner, status)
+	page, err := h.evidenceList(r, owner, status, after)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	factTypes, err := h.evidenceFactTypes(r.Context())
+	factTypes, err := h.evidenceFactTypesFor(r.Context(), status)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
@@ -113,7 +124,7 @@ func (h *Handler) showEvidence(w http.ResponseWriter, r *http.Request) {
 	if status == evidence.StatusAccepted {
 		pageName = "achievements"
 	}
-	h.render(w, r, http.StatusOK, pageName, evidenceTitle(status), h.evidencePageData(r.Context(), status, items, factTypes, ""))
+	h.render(w, r, http.StatusOK, pageName, evidenceTitle(status), h.evidencePageData(r.Context(), status, page, factTypes, "", evidenceNextHref(status, page.Next)))
 }
 
 func (h *Handler) acceptEvidence(w http.ResponseWriter, r *http.Request) {
@@ -227,28 +238,34 @@ func (h *Handler) renderEvidenceFragment(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "Требуется сессия", http.StatusUnauthorized)
 		return
 	}
-	items, err := h.evidenceList(r, owner, status)
+	page, err := h.evidenceList(r, owner, status, nil)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	factTypes, err := h.evidenceFactTypes(r.Context())
+	factTypes, err := h.evidenceFactTypesFor(r.Context(), status)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	h.renderFragmentStatus(w, r, code, "evidence", "evidence-list", h.evidencePageData(r.Context(), status, items, factTypes, message))
+	h.renderFragmentStatus(w, r, code, "evidence", "evidence-list", h.evidencePageData(r.Context(), status, page, factTypes, message, evidenceNextHref(status, page.Next)))
 }
 
-func (h *Handler) evidenceList(r *http.Request, owner uuid.UUID, status evidence.Status) ([]evidence.Evidence, error) {
-	page, err := h.evidenceStore.List(r.Context(), owner, evidence.Filter{
-		Statuses: []evidence.Status{status},
-		Limit:    evidencePageSize,
-	})
-	if err != nil {
-		return nil, err
+// evidenceStatuses returns the statuses shown on a page. The achievements page
+// includes edited facts because an edit is an acceptance with changes.
+func evidenceStatuses(status evidence.Status) []evidence.Status {
+	if status == evidence.StatusAccepted {
+		return []evidence.Status{evidence.StatusAccepted, evidence.StatusEdited}
 	}
-	return page.Items, nil
+	return []evidence.Status{status}
+}
+
+func (h *Handler) evidenceList(r *http.Request, owner uuid.UUID, status evidence.Status, after *evidence.Cursor) (evidence.Page, error) {
+	return h.evidenceStore.List(r.Context(), owner, evidence.Filter{
+		Statuses: evidenceStatuses(status),
+		Limit:    evidencePageSize,
+		After:    after,
+	})
 }
 
 func (h *Handler) evidenceFactTypes(ctx context.Context) ([]model.FactType, error) {
@@ -262,14 +279,24 @@ func (h *Handler) evidenceFactTypes(ctx context.Context) ([]model.FactType, erro
 	return page.Items, nil
 }
 
-func (h *Handler) evidencePageData(ctx context.Context, status evidence.Status, items []evidence.Evidence, factTypes []model.FactType, errMsg string) evidencePageData {
+// evidenceFactTypesFor loads fact types only where the edit form is rendered.
+func (h *Handler) evidenceFactTypesFor(ctx context.Context, status evidence.Status) ([]model.FactType, error) {
+	if status != evidence.StatusSuggested {
+		return nil, nil
+	}
+	return h.evidenceFactTypes(ctx)
+}
+
+func (h *Handler) evidencePageData(ctx context.Context, status evidence.Status, page evidence.Page, factTypes []model.FactType, errMsg, nextHref string) evidencePageData {
 	readOnly := demosession.IsReadOnly(ctx)
+	owner, _ := demosession.UserID(ctx)
 	data := evidencePageData{
 		Status:         status,
 		IsQueue:        status == evidence.StatusSuggested,
 		IsAchievements: status == evidence.StatusAccepted,
 		ReadOnly:       readOnly,
 		Error:          errMsg,
+		NextHref:       nextHref,
 	}
 	switch status {
 	case evidence.StatusSuggested:
@@ -282,13 +309,13 @@ func (h *Handler) evidencePageData(ctx context.Context, status evidence.Status, 
 		data.EmptyTitle = "Фактов нет"
 		data.EmptyText = "В выбранном статусе пока нет доказательств."
 	}
-	for _, ev := range items {
-		data.Items = append(data.Items, toEvidenceCard(ev, factTypes, readOnly))
+	for _, ev := range page.Items {
+		data.Items = append(data.Items, toEvidenceCard(ev, factTypes, readOnly, owner))
 	}
 	return data
 }
 
-func toEvidenceCard(ev evidence.Evidence, factTypes []model.FactType, readOnly bool) evidenceCard {
+func toEvidenceCard(ev evidence.Evidence, factTypes []model.FactType, readOnly bool, owner uuid.UUID) evidenceCard {
 	card := evidenceCard{
 		ID:           ev.ID.String(),
 		Title:        ev.Title,
@@ -311,14 +338,14 @@ func toEvidenceCard(ev evidence.Evidence, factTypes []model.FactType, readOnly b
 			ID: ft.ID, Name: ft.Name, Selected: ft.ID == ev.FactTypeID,
 		})
 	}
-	card.Matches, card.Primary = evidenceMatchViews(ev.Matches)
+	card.Matches, card.Primary = evidenceMatchViews(ev.Matches, owner)
 	if card.Primary != nil && len(card.Matches) > 0 {
 		card.MoreMatches = len(card.Matches) - 1
 	}
 	return card
 }
 
-func evidenceMatchViews(matches []evidence.Match) ([]evidenceMatch, *evidenceMatch) {
+func evidenceMatchViews(matches []evidence.Match, owner uuid.UUID) ([]evidenceMatch, *evidenceMatch) {
 	views := make([]evidenceMatch, len(matches))
 	primaryIndex := -1
 	bestConfidence := -1.0
@@ -327,11 +354,15 @@ func evidenceMatchViews(matches []evidence.Match) ([]evidenceMatch, *evidenceMat
 		if m.SkillName != nil && strings.TrimSpace(*m.SkillName) != "" {
 			name = *m.SkillName
 		}
+		proposer := "агент"
+		if m.ProposedBy == owner {
+			proposer = "вы"
+		}
 		views[i] = evidenceMatch{
 			SkillName:  name,
 			Confidence: formatConfidence(m.Confidence),
 			Reason:     m.Reason,
-			ProposedBy: m.ProposedBy.String(),
+			ProposedBy: proposer,
 		}
 		confidence := -1.0
 		if m.Confidence != nil {
@@ -400,6 +431,56 @@ func evidenceStatusFromRequest(r *http.Request) (evidence.Status, bool) {
 	}
 }
 
+// evidenceCursorPayload is the opaque page cursor embedded in the “Показать ещё”
+// link. It is bound to the page status like the API cursor is bound to its filter.
+type evidenceCursorPayload struct {
+	Status    string `json:"s"`
+	CreatedAt string `json:"t"`
+	ID        string `json:"i"`
+}
+
+func evidenceNextHref(status evidence.Status, next *evidence.Cursor) string {
+	if next == nil {
+		return ""
+	}
+	data, _ := json.Marshal(evidenceCursorPayload{
+		Status:    string(status),
+		CreatedAt: next.CreatedAt.UTC().Format(time.RFC3339Nano),
+		ID:        next.ID.String(),
+	})
+	query := url.Values{}
+	query.Set("status", string(status))
+	query.Set("cursor", base64.RawURLEncoding.EncodeToString(data))
+	return "/evidence?" + query.Encode()
+}
+
+func evidenceCursorFromRequest(r *http.Request, status evidence.Status) (*evidence.Cursor, bool) {
+	raw := r.URL.Query().Get("cursor")
+	if raw == "" {
+		return nil, true
+	}
+	data, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, false
+	}
+	var payload evidenceCursorPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, false
+	}
+	if payload.Status != string(status) {
+		return nil, false
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, payload.CreatedAt)
+	if err != nil {
+		return nil, false
+	}
+	id, err := uuid.Parse(payload.ID)
+	if err != nil || id == uuid.Nil {
+		return nil, false
+	}
+	return &evidence.Cursor{CreatedAt: createdAt, ID: id}, true
+}
+
 func evidenceActionError(err error) (int, string) {
 	switch {
 	case errors.Is(err, evidence.ErrNotFound):
@@ -421,7 +502,8 @@ func pointerText(value *string) string {
 }
 
 func optionalFormString(value string) *string {
-	if strings.TrimSpace(value) == "" {
+	value = strings.TrimSpace(value)
+	if value == "" {
 		return nil
 	}
 	return &value
