@@ -67,6 +67,7 @@ func NewApp(
 	webOptions := web.Options{
 		MatrixReader:    matrixReader,
 		AssessmentStore: assessmentStore,
+		EvidenceLister:  evidenceStore,
 		UIKit:           cfg.AppEnv != envProduction,
 		DemoMode:        cfg.DemoMode,
 		DemoStore:       demoStore,

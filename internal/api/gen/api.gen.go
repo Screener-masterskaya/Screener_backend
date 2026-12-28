@@ -319,6 +319,21 @@ type AgentProblem struct {
 	Type string `json:"type"`
 }
 
+// AssessmentItemEvidence defines model for AssessmentItemEvidence.
+type AssessmentItemEvidence struct {
+	Description        *string             `json:"description,omitempty"`
+	EvidenceId         openapi_types.UUID  `json:"evidence_id"`
+	EvidenceRevisionId *openapi_types.UUID `json:"evidence_revision_id,omitempty"`
+	FactTypeId         openapi_types.UUID  `json:"fact_type_id"`
+	PeriodFrom         openapi_types.Date  `json:"period_from"`
+	PeriodTo           openapi_types.Date  `json:"period_to"`
+	Revision           *int                `json:"revision,omitempty"`
+	Source             EvidenceSource      `json:"source"`
+	SourceUrl          *string             `json:"source_url,omitempty"`
+	Status             EvidenceStatus      `json:"status"`
+	Title              string              `json:"title"`
+}
+
 // AssessmentItemStatus defines model for AssessmentItemStatus.
 type AssessmentItemStatus string
 
@@ -469,32 +484,34 @@ type DemoAnswerBatch struct {
 
 // DemoReport defines model for DemoReport.
 type DemoReport struct {
-	Answered   int                `json:"answered"`
-	Id         openapi_types.UUID `json:"id"`
-	Items      []DemoReportItem   `json:"items"`
-	Levels     []DemoReportLevel  `json:"levels"`
-	MaxLevel   int                `json:"max_level"`
-	PeriodFrom openapi_types.Date `json:"period_from"`
-	PeriodTo   openapi_types.Date `json:"period_to"`
-	Status     string             `json:"status"`
-	Total      int                `json:"total"`
-	Type       string             `json:"type"`
-	UserMatrix DemoTrack          `json:"user_matrix"`
+	Answered    int                `json:"answered"`
+	Id          openapi_types.UUID `json:"id"`
+	Items       []DemoReportItem   `json:"items"`
+	Levels      []DemoReportLevel  `json:"levels"`
+	MaxLevel    int                `json:"max_level"`
+	PeriodFrom  openapi_types.Date `json:"period_from"`
+	PeriodTo    openapi_types.Date `json:"period_to"`
+	Status      string             `json:"status"`
+	SubmittedAt *time.Time         `json:"submitted_at,omitempty"`
+	Total       int                `json:"total"`
+	Type        string             `json:"type"`
+	UserMatrix  DemoTrack          `json:"user_matrix"`
 }
 
 // DemoReportItem defines model for DemoReportItem.
 type DemoReportItem struct {
-	Comment       string               `json:"comment"`
-	CriterionText string               `json:"criterion_text"`
-	GroupId       openapi_types.UUID   `json:"group_id"`
-	GroupName     string               `json:"group_name"`
-	LevelId       openapi_types.UUID   `json:"level_id"`
-	NaReason      *string              `json:"na_reason,omitempty"`
-	RequirementId openapi_types.UUID   `json:"requirement_id"`
-	Score         *int                 `json:"score"`
-	SkillId       openapi_types.UUID   `json:"skill_id"`
-	SkillName     string               `json:"skill_name"`
-	Status        AssessmentItemStatus `json:"status"`
+	Comment       string                   `json:"comment"`
+	CriterionText string                   `json:"criterion_text"`
+	Evidence      []AssessmentItemEvidence `json:"evidence"`
+	GroupId       openapi_types.UUID       `json:"group_id"`
+	GroupName     string                   `json:"group_name"`
+	LevelId       openapi_types.UUID       `json:"level_id"`
+	NaReason      *string                  `json:"na_reason,omitempty"`
+	RequirementId openapi_types.UUID       `json:"requirement_id"`
+	Score         *int                     `json:"score"`
+	SkillId       openapi_types.UUID       `json:"skill_id"`
+	SkillName     string                   `json:"skill_name"`
+	Status        AssessmentItemStatus     `json:"status"`
 }
 
 // DemoReportLevel defines model for DemoReportLevel.

@@ -29,6 +29,8 @@ var (
 	ErrInvalid = errors.New("evidence is invalid")
 	// ErrTransition means the action is not allowed from the current status.
 	ErrTransition = errors.New("status transition is not allowed")
+	// ErrInUse means the fact is referenced by a submitted assessment and cannot be deleted.
+	ErrInUse = errors.New("evidence is used in a submitted assessment")
 )
 
 // Status is the state of a fact in its lifecycle.
