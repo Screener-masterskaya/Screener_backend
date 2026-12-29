@@ -13,7 +13,7 @@ type dictionaryWriteRoute struct {
 	method string
 }
 
-// DictionaryWriteSchemas хранит схемы тел запросов по маршрутам и HTTP-методам.
+// DictionaryWriteSchemas хранит защищённые маршруты записи и схемы их тел запросов.
 type DictionaryWriteSchemas map[dictionaryWriteRoute]*openapi3.Schema
 
 // LoadDictionaryWriteSchemas загружает и проверяет схемы при запуске сервера.

@@ -5,15 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
 
 var (
-	ErrNotFound     = errors.New("track or assessment not found")
-	ErrInvalidTrack = errors.New("matrix version or levels are invalid")
-	ErrInvalidItems = errors.New("assessment items are invalid")
+	ErrNotFound          = errors.New("track or assessment not found")
+	ErrInvalidTrack      = errors.New("matrix version or levels are invalid")
+	ErrInvalidItems      = errors.New("assessment items are invalid")
+	ErrNotDraft          = errors.New("assessment is not a draft")
+	ErrIncomplete        = errors.New("assessment has unassessed items")
+	ErrEvidenceNotFound  = errors.New("evidence not found")
+	ErrEvidenceNotUsable = errors.New("evidence is not usable for assessment")
 )
 
 type Period struct {
@@ -53,34 +58,62 @@ type Level struct {
 	Score int       `json:"score"`
 }
 
+type ItemStatus string
+
+const (
+	ItemUnassessed    ItemStatus = "unassessed"
+	ItemScored        ItemStatus = "scored"
+	ItemNotApplicable ItemStatus = "not_applicable"
+)
+
 type Answer struct {
-	RequirementID uuid.UUID `json:"requirement_id"`
-	Score         *int      `json:"score"`
-	Comment       string    `json:"comment"`
+	RequirementID uuid.UUID  `json:"requirement_id"`
+	Score         *int       `json:"score"`
+	Comment       string     `json:"comment"`
+	Status        ItemStatus `json:"status,omitempty"`
+	NAReason      string     `json:"na_reason,omitempty"`
+}
+
+// ItemEvidence describes an evidence fact attached to an assessment item.
+// For submitted assessments the fields reflect the captured evidence revision.
+type ItemEvidence struct {
+	EvidenceID  uuid.UUID  `json:"evidence_id"`
+	RevisionID  *uuid.UUID `json:"evidence_revision_id,omitempty"`
+	Revision    *int       `json:"revision,omitempty"`
+	Title       string     `json:"title"`
+	Description *string    `json:"description,omitempty"`
+	FactTypeID  uuid.UUID  `json:"fact_type_id"`
+	PeriodFrom  string     `json:"period_from"`
+	PeriodTo    string     `json:"period_to"`
+	Source      string     `json:"source"`
+	SourceURL   *string    `json:"source_url,omitempty"`
+	Status      string     `json:"status"`
 }
 
 type Item struct {
 	Answer
-	Criterion string    `json:"criterion_text"`
-	GroupID   uuid.UUID `json:"group_id"`
-	GroupName string    `json:"group_name"`
-	SkillID   uuid.UUID `json:"skill_id"`
-	SkillName string    `json:"skill_name"`
-	LevelID   uuid.UUID `json:"level_id"`
+	Criterion string         `json:"criterion_text"`
+	GroupID   uuid.UUID      `json:"group_id"`
+	GroupName string         `json:"group_name"`
+	SkillID   uuid.UUID      `json:"skill_id"`
+	SkillName string         `json:"skill_name"`
+	LevelID   uuid.UUID      `json:"level_id"`
+	Evidence  []ItemEvidence `json:"evidence"`
 }
 
 type Report struct {
-	ID         uuid.UUID `json:"id"`
-	Track      Track     `json:"user_matrix"`
-	Type       string    `json:"type"`
-	Status     string    `json:"status"`
-	PeriodFrom string    `json:"period_from"`
-	PeriodTo   string    `json:"period_to"`
-	Levels     []Level   `json:"levels"`
-	MaxLevel   int       `json:"max_level"`
-	Items      []Item    `json:"items"`
-	Answered   int       `json:"answered"`
-	Total      int       `json:"total"`
+	ID          uuid.UUID  `json:"id"`
+	Track       Track      `json:"user_matrix"`
+	Type        string     `json:"type"`
+	Status      string     `json:"status"`
+	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+	PeriodFrom  string     `json:"period_from"`
+	PeriodTo    string     `json:"period_to"`
+	Levels      []Level    `json:"levels"`
+	MaxLevel    int        `json:"max_level"`
+	Items       []Item     `json:"items"`
+	Answered    int        `json:"answered"`
+	Total       int        `json:"total"`
 }
 
 func validateAnswers(answers []Answer, maxLevel int) error {
@@ -95,6 +128,27 @@ func validateAnswers(answers []Answer, maxLevel int) error {
 		seen[a.RequirementID] = struct{}{}
 		if a.Score != nil && (*a.Score < 0 || *a.Score > maxLevel) {
 			return fmt.Errorf("%w: score must be between 0 and %d", ErrInvalidItems, maxLevel)
+		}
+		reason := strings.TrimSpace(a.NAReason)
+		switch a.Status {
+		case "":
+			if a.NAReason != "" {
+				return fmt.Errorf("%w: na_reason requires not_applicable status", ErrInvalidItems)
+			}
+		case ItemUnassessed:
+			if a.Score != nil || a.NAReason != "" {
+				return fmt.Errorf("%w: unassessed item cannot have a score or na_reason", ErrInvalidItems)
+			}
+		case ItemScored:
+			if a.Score == nil || a.NAReason != "" {
+				return fmt.Errorf("%w: scored item requires a score without na_reason", ErrInvalidItems)
+			}
+		case ItemNotApplicable:
+			if a.Score != nil || reason == "" {
+				return fmt.Errorf("%w: not_applicable item requires na_reason without a score", ErrInvalidItems)
+			}
+		default:
+			return fmt.Errorf("%w: unknown item status", ErrInvalidItems)
 		}
 	}
 	return nil

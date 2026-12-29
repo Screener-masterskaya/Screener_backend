@@ -447,6 +447,8 @@ func (h evidenceHandler) writeError(w http.ResponseWriter, r *http.Request, err 
 		writeProblem(w, r, problem)
 	case errors.Is(err, evidence.ErrNotFound):
 		writeProblem(w, r, &problemError{status: http.StatusNotFound, code: "not_found", title: "Not found", detail: "evidence not found"})
+	case errors.Is(err, evidence.ErrInUse):
+		writeProblem(w, r, &problemError{status: http.StatusConflict, code: "conflict", title: "Conflict", detail: "evidence is used in a submitted assessment and cannot be deleted"})
 	case errors.Is(err, evidence.ErrTransition):
 		writeProblem(w, r, &problemError{status: http.StatusConflict, code: "conflict", title: "Conflict", detail: err.Error()})
 	case errors.Is(err, evidence.ErrInvalid):

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/api"
+	"github.com/Screener-masterskaya/Screener_backend/internal/api/gen"
 	"github.com/Screener-masterskaya/Screener_backend/internal/config"
 	"github.com/Screener-masterskaya/Screener_backend/internal/dictionary/model"
 	"github.com/Screener-masterskaya/Screener_backend/internal/health"
@@ -46,7 +48,7 @@ func testRouter(t *testing.T) http.Handler {
 	webHandler, err := web.New(logger, web.Options{UIKit: true})
 	require.NoError(t, err)
 
-	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil, nil, nil, nil, nil)
+	return newRouter(logger, health.New(logger, time.Second), webHandler, nil, nil, nil, nil, "", nil, nil)
 }
 
 func TestRouterHealthRoutes(t *testing.T) {
@@ -121,9 +123,11 @@ func (emptyDictionaryService) ListFactTypes(context.Context, model.ListFactTypes
 func TestNewAppServesDictionaryAPI(t *testing.T) {
 	t.Chdir("../..") // OpenAPI загружается относительно каталога запуска приложения.
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	const token = "test-dictionary-token"
 	cfg := &config.Config{
-		AppEnv:     "production",
-		HTTPServer: config.HTTPServer{Address: ":8080"},
+		AppEnv:               "production",
+		HTTPServer:           config.HTTPServer{Address: ":8080"},
+		DictionaryWriteToken: token,
 	}
 	application, err := NewApp(cfg, logger, okPinger{}, nil, emptyDictionaryService{}, nil, nil, nil, nil, nil)
 	require.NoError(t, err)
@@ -150,10 +154,84 @@ func TestNewAppServesDictionaryAPI(t *testing.T) {
 	} {
 		t.Run(tt.method, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			req.Header.Set("X-Dictionary-Token", token)
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			require.Equal(t, tt.status, rec.Code, rec.Body.String())
 			assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+		})
+	}
+}
+
+func TestNewAppDictionaryWriteAuthorization(t *testing.T) {
+	t.Chdir("../..")
+	const token = "test-dictionary-token"
+	const wrongToken = "wrong-dictionary-token"
+	for _, mode := range []struct {
+		name  string
+		token string
+		code  string
+	}{
+		{"disabled", "", "dictionary_write_disabled"},
+		{"enabled", token, "dictionary_token_invalid"},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			cfg := &config.Config{DictionaryWriteToken: mode.token}
+			application, err := NewApp(cfg, logger, okPinger{}, nil, emptyDictionaryService{}, nil, nil, nil, nil, nil)
+			require.NoError(t, err)
+			handler := application.server.Handler
+
+			// Invalid paths and bodies must reach authorization before validation.
+			for _, route := range []struct{ method, path string }{
+				{http.MethodPost, "/api/v1/skills"},
+				{http.MethodPatch, "/api/v1/skills/invalid-uuid"},
+				{http.MethodPost, "/api/v1/skill-categories"},
+				{http.MethodPatch, "/api/v1/skill-categories/invalid-uuid"},
+			} {
+				t.Run(route.method+" "+route.path, func(t *testing.T) {
+					for _, request := range []struct {
+						name, query string
+						headers     []string
+					}{
+						{name: "missing"},
+						{name: "wrong", headers: []string{wrongToken}},
+						{name: "query_only", query: "?X-Dictionary-Token=" + token},
+						{name: "duplicate", headers: []string{token, wrongToken}},
+					} {
+						t.Run(request.name, func(t *testing.T) {
+							req := httptest.NewRequest(route.method, route.path+request.query, strings.NewReader("{"))
+							for _, value := range request.headers {
+								req.Header.Add("X-Dictionary-Token", value)
+							}
+							rec := httptest.NewRecorder()
+							handler.ServeHTTP(rec, req)
+							require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+							require.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+							var problem gen.Problem
+							require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &problem))
+							require.Equal(t, mode.code, problem.Code)
+							require.NotEmpty(t, problem.RequestId)
+							require.NotNil(t, problem.Instance)
+							require.Equal(t, route.path, *problem.Instance)
+							require.NotContains(t, rec.Body.String(), token)
+							require.NotContains(t, rec.Body.String(), wrongToken)
+							require.NotContains(t, rec.Header(), "X-Dictionary-Token")
+							require.Empty(t, rec.Header().Get("Location"))
+						})
+					}
+				})
+			}
+
+			for _, resource := range []string{"skills", "skill-categories", "fact-types"} {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/"+resource, nil))
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			}
+			require.Contains(t, logs.String(), "http request")
+			require.NotContains(t, logs.String(), token)
+			require.NotContains(t, logs.String(), wrongToken)
 		})
 	}
 }

@@ -124,6 +124,92 @@ paths:
         '404': {description: Трек или отчёт отсутствует у владельца.}
         '413': {description: Тело запроса превышает 1 МиБ.}
         '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/user-matrices/{trackID}/self-assessment/submit:
+    parameters:
+      - {name: trackID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: period, in: query, description: 'Квартал YYYY-Qn или вместо него пара period_from и period_to.', schema: {type: string}}
+      - {name: period_from, in: query, schema: {type: string, format: date}}
+      - {name: period_to, in: query, schema: {type: string, format: date}}
+    post:
+      operationId: submitDemoReport
+      summary: Отправка отчёта за период с фиксацией ревизий фактов
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '200':
+          description: Отправленный отчёт за период
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/DemoReport"}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
+        '404': {description: Трек или черновик отчёта отсутствует у владельца.}
+        '409': {description: Отчёт уже отправлен или остались неоценённые требования.}
+        '422': {description: 'Один из прикреплённых фактов отозван и не может обосновывать новую оценку.'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/user-matrices/{trackID}/self-assessment/items/{requirementID}/evidence:
+    parameters:
+      - {name: trackID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: requirementID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: period, in: query, description: 'Квартал YYYY-Qn или вместо него пара period_from и period_to.', schema: {type: string}}
+      - {name: period_from, in: query, schema: {type: string, format: date}}
+      - {name: period_to, in: query, schema: {type: string, format: date}}
+    post:
+      operationId: attachReportItemEvidence
+      summary: Прикрепление факта к пункту черновика отчёта
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [evidence_id]
+              properties:
+                evidence_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Обновлённый отчёт
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/DemoReport"}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
+        '404': {description: 'Трек, черновик или факт не найдены.'}
+        '409': {description: Отчёт уже отправлен.}
+        '422': {description: 'Факт в статусе, недопустимом для обоснования оценки.'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/user-matrices/{trackID}/self-assessment/items/{requirementID}/evidence/{evidenceID}:
+    parameters:
+      - {name: trackID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: requirementID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: evidenceID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: period, in: query, description: 'Квартал YYYY-Qn или вместо него пара period_from и period_to.', schema: {type: string}}
+      - {name: period_from, in: query, schema: {type: string, format: date}}
+      - {name: period_to, in: query, schema: {type: string, format: date}}
+    delete:
+      operationId: detachReportItemEvidence
+      summary: Открепление факта от пункта черновика отчёта
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      responses:
+        '200':
+          description: Обновлённый отчёт
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/DemoReport"}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/DemoReadOnly'}
+        '404': {description: Трек или черновик отчёта отсутствует у владельца.}
+        '409': {description: Отчёт уже отправлен.}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/manager/team/{user_id}:
     get:
       operationId: getTeamMember
@@ -316,6 +402,8 @@ paths:
         Создаёт активный навык. Для `system` владелец отсутствует, для
         `organization` и `personal` нужен `owner_id`.
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -334,6 +422,8 @@ paths:
                 $ref: '#/components/schemas/Skill'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -356,6 +446,8 @@ paths:
         Оба перехода сохраняют ID и существующие связи. Поле `key` в PATCH даёт `400`,
         даже если значение совпадает с текущим или равно `null`.
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -371,6 +463,8 @@ paths:
                 $ref: '#/components/schemas/Skill'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -409,6 +503,8 @@ paths:
       operationId: createSkillCategory
       summary: Создать категорию навыков
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -427,6 +523,8 @@ paths:
                 $ref: '#/components/schemas/SkillCategory'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '409':
           $ref: '#/components/responses/Conflict'
         '413':
@@ -445,6 +543,8 @@ paths:
         Меняет название системной категории.
         Поле `key` в PATCH даёт `400`, даже если значение совпадает с текущим или равно `null`.
       tags: [dictionaries]
+      security:
+        - DictionaryWriteToken: []
       requestBody:
         required: true
         content:
@@ -460,6 +560,8 @@ paths:
                 $ref: '#/components/schemas/SkillCategory'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/DictionaryWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -612,6 +714,57 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/Internal'
+  /api/v1/me/readiness:
+    get:
+      operationId: getReadiness
+      tags: [demo-reports]
+      security:
+        - {}
+        - demoSession: []
+      summary: Готовность и разрывы по требованиям целевого уровня
+      description: |
+        Владелец трека определяется по сессии. Укажите квартал period или обе
+        даты периода включительно. Чтение не создаёт отчёт. Процент в API
+        передаётся долей от 0 до 1, округление выполняет экран.
+      parameters:
+        - name: track_id
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+        - name: period
+          in: query
+          description: Квартал, указывается без period_from и period_to.
+          schema: {type: string, pattern: '^[0-9]{4}-Q[1-4]$'}
+        - name: period_from
+          in: query
+          description: Начало периода, если не указан квартал.
+          schema: {type: string, format: date}
+        - name: period_to
+          in: query
+          description: Конец периода, не раньше period_from.
+          schema: {type: string, format: date}
+        - name: passing_score
+          in: query
+          description: Проходной балл. Не выше числа уровней матрицы. По умолчанию 3 или число уровней, если оно меньше.
+          schema: {type: integer, minimum: 1, maximum: 4}
+      responses:
+        '200':
+          description: Готовность и список разрывов по убыванию delta.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadinessReport'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401':
+          description: Не удалось определить владельца сессии.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: Трек не найден или принадлежит другому пользователю.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/me/growth-context:
     get:
       operationId: getGrowthContext
@@ -1173,6 +1326,11 @@ components:
       schema:
         type: string
   securitySchemes:
+    DictionaryWriteToken:
+      type: apiKey
+      in: header
+      name: X-Dictionary-Token
+      description: Токен записи справочника из DICTIONARY_WRITE_TOKEN.
     demoSession:
       type: apiKey
       in: cookie
@@ -1185,6 +1343,17 @@ components:
         Агентский токен Screener с префиксом scr_. Обязательные scopes
         перечислены в x-required-scopes каждой операции.
   responses:
+    DictionaryWriteForbidden:
+      description: |
+        `dictionary_write_disabled`, если запись отключена.
+        `dictionary_token_invalid`, если заголовок отсутствует или токен неверен.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     DemoReadOnly:
       description: Демонстрационные данные доступны только для просмотра.
       headers:
@@ -1451,7 +1620,7 @@ components:
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         skill_id: {$ref: '#/components/schemas/NullableUUID'}
-        skill_name: {type: string, nullable: true, description: Название навыка рядом с skill_id; null, если навык не указан.}
+        skill_name: {type: string, nullable: true, description: 'Название навыка рядом с skill_id; null, если навык не указан.'}
         requirement_id: {$ref: '#/components/schemas/NullableUUID'}
         user_matrix_id: {$ref: '#/components/schemas/NullableUUID'}
         matrix_version_id: {$ref: '#/components/schemas/NullableUUID'}
@@ -1528,6 +1697,60 @@ components:
         matrix_version_id: {"type":"string","format":"uuid"}
         current_level_id: {"type":"string","format":"uuid"}
         target_level_id: {"type":"string","format":"uuid"}
+    AssessmentItemStatus:
+      type: string
+      enum: [unassessed, scored, not_applicable]
+    ReadinessReport:
+      type: object
+      required: [percent, status, passing_score, groups, gaps, critical_not_applicable]
+      properties:
+        percent: {type: number, nullable: true, minimum: 0, maximum: 1}
+        status: {type: string, enum: [ready, not_ready, nothing_to_assess]}
+        passing_score: {type: integer, minimum: 1, maximum: 4}
+        groups:
+          type: array
+          items:
+            type: object
+            required: [id, name, weight, percent]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              weight: {type: number, minimum: 0, maximum: 1}
+              percent: {type: number, nullable: true, minimum: 0, maximum: 1}
+        gaps:
+          type: array
+          items:
+            type: object
+            required: [requirement_id, criterion_text, skill_id, skill_name, current, target, delta, weight, fulfilment, reason, critical, required, blocks_ready]
+            properties:
+              requirement_id: {type: string, format: uuid}
+              criterion_text: {type: string}
+              skill_id: {type: string, format: uuid}
+              skill_name: {type: string}
+              current:
+                type: integer
+                nullable: true
+                minimum: 0
+                description: Выставленный балл. Если действующей оценки нет, возвращается null.
+              target: {type: integer, description: Проходной балл для требования.}
+              delta: {type: integer, minimum: 1, description: Разность проходного и текущего балла. При current = null используется 0.}
+              weight: {type: number, minimum: 0, maximum: 1}
+              fulfilment: {type: number, minimum: 0, maximum: 1}
+              reason: {type: string, enum: [partial, not_assessed, needs_review]}
+              critical: {type: boolean}
+              required: {type: boolean}
+              blocks_ready: {type: boolean}
+        critical_not_applicable:
+          type: array
+          items:
+            type: object
+            required: [requirement_id, criterion_text, skill_id, skill_name, reason]
+            properties:
+              requirement_id: {type: string, format: uuid}
+              criterion_text: {type: string}
+              skill_id: {type: string, format: uuid}
+              skill_name: {type: string}
+              reason: {type: string}
     DemoAnswer:
       type: object
       required: [requirement_id]
@@ -1535,6 +1758,8 @@ components:
         requirement_id: {"type":"string","format":"uuid"}
         score: {"type":"integer","nullable":true,"minimum":0}
         comment: {"type":"string"}
+        status: {$ref: '#/components/schemas/AssessmentItemStatus'}
+        na_reason: {type: string, description: Обязательная непустая причина для not_applicable.}
     DemoAnswerBatch:
       type: object
       required: [items]
@@ -1548,19 +1773,39 @@ components:
         key: {"type":"string"}
         name: {"type":"string"}
         score: {"type":"integer"}
+    AssessmentItemEvidence:
+      type: object
+      required: [evidence_id, title, fact_type_id, period_from, period_to, source, status]
+      properties:
+        evidence_id: {type: string, format: uuid}
+        evidence_revision_id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        title: {type: string}
+        description: {type: string}
+        fact_type_id: {type: string, format: uuid}
+        period_from: {type: string, format: date}
+        period_to: {type: string, format: date}
+        source: {$ref: '#/components/schemas/EvidenceSource'}
+        source_url: {type: string}
+        status: {$ref: '#/components/schemas/EvidenceStatus'}
     DemoReportItem:
       type: object
-      required: [requirement_id, score, comment, criterion_text, group_id, group_name, skill_id, skill_name, level_id]
+      required: [requirement_id, score, comment, status, criterion_text, group_id, group_name, skill_id, skill_name, level_id, evidence]
       properties:
         requirement_id: {"type":"string","format":"uuid"}
         score: {"type":"integer","nullable":true,"minimum":0}
         comment: {"type":"string"}
+        status: {$ref: '#/components/schemas/AssessmentItemStatus'}
+        na_reason: {type: string}
         criterion_text: {"type":"string"}
         group_id: {"type":"string","format":"uuid"}
         group_name: {"type":"string"}
         skill_id: {"type":"string","format":"uuid"}
         skill_name: {"type":"string"}
         level_id: {"type":"string","format":"uuid"}
+        evidence:
+          type: array
+          items: {$ref: '#/components/schemas/AssessmentItemEvidence'}
     DemoReport:
       type: object
       required: [id, user_matrix, type, status, period_from, period_to, levels, max_level, items, answered, total]
@@ -1569,6 +1814,7 @@ components:
         user_matrix: {"$ref":"#/components/schemas/DemoTrack"}
         type: {"type":"string"}
         status: {"type":"string"}
+        submitted_at: {type: string, format: date-time}
         period_from: {"type":"string","format":"date"}
         period_to: {"type":"string","format":"date"}
         levels: {"type":"array","items":{"$ref":"#/components/schemas/DemoReportLevel"}}

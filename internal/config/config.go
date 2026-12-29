@@ -3,22 +3,23 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"net"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
-	"github.com/google/uuid"
 )
 
 type Config struct {
-	AppEnv      string
-	DemoMode    bool
-	LogLevel    string
-	LogFormat   string
-	MetricsAddr string
-	DatabaseURL string
+	AppEnv               string
+	DemoMode             bool
+	LogLevel             string
+	LogFormat            string
+	MetricsAddr          string
+	DatabaseURL          string
+	DictionaryWriteToken string
 	HTTPServer
 	Postgres PostgresPool
 	Agent    Agent
@@ -47,12 +48,13 @@ type PostgresPool struct {
 
 func Load() (*Config, error) {
 	cfg := &Config{
-		AppEnv:      envOrDefault("APP_ENV", "development"),
-		LogLevel:    envOrDefault("LOG_LEVEL", "info"),
-		LogFormat:   envOrDefault("LOG_FORMAT", "text"),
-		MetricsAddr: envOrDefault("METRICS_ADDR", "localhost:9090"),
-		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		HTTPServer:  HTTPServer{Address: envOrDefault("HTTP_ADDR", "localhost:8080")},
+		AppEnv:               envOrDefault("APP_ENV", "development"),
+		LogLevel:             envOrDefault("LOG_LEVEL", "info"),
+		LogFormat:            envOrDefault("LOG_FORMAT", "text"),
+		MetricsAddr:          envOrDefault("METRICS_ADDR", "localhost:9090"),
+		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		DictionaryWriteToken: os.Getenv("DICTIONARY_WRITE_TOKEN"),
+		HTTPServer:           HTTPServer{Address: envOrDefault("HTTP_ADDR", "localhost:8080")},
 	}
 
 	demoMode, err := strconv.ParseBool(envOrDefault("DEMO_MODE", "false"))

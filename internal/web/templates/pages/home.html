@@ -33,7 +33,7 @@
       <h3 class="text-lg font-semibold">{{.Name}}</h3>
       <p class="mt-1 text-sm text-slate-600">Текущий уровень — {{.CurrentLevel}}. Цель — {{.TargetLevel}}.</p>
       {{if .HasReport}}
-      <p class="mt-3 text-sm text-slate-600">Оценено за текущий квартал — {{.Answered}} из {{.Total}}</p>
+      <p class="mt-3 text-sm text-slate-600">Заполнено за текущий квартал — {{.Answered}} из {{.Total}}</p>
       {{if $.Data.ReportsEnabled}}
       <a class="mt-3 btn btn-primary" href="/reports/{{.ID}}?period_from={{$.Data.PeriodFrom}}&amp;period_to={{$.Data.PeriodTo}}">Открыть отчёт</a>
       {{end}}

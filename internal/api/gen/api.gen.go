@@ -19,6 +19,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AssessmentItemStatus.
+const (
+	NotApplicable AssessmentItemStatus = "not_applicable"
+	Scored        AssessmentItemStatus = "scored"
+	Unassessed    AssessmentItemStatus = "unassessed"
+)
+
+// Valid indicates whether the value is a known member of the AssessmentItemStatus enum.
+func (e AssessmentItemStatus) Valid() bool {
+	switch e {
+	case NotApplicable:
+		return true
+	case Scored:
+		return true
+	case Unassessed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ContextEvidenceStatus.
 const (
 	ContextEvidenceStatusAccepted  ContextEvidenceStatus = "accepted"
@@ -160,6 +181,48 @@ func (e InvalidEvidenceResultStatus) Valid() bool {
 	}
 }
 
+// Defines values for ReadinessReportGapsReason.
+const (
+	NeedsReview ReadinessReportGapsReason = "needs_review"
+	NotAssessed ReadinessReportGapsReason = "not_assessed"
+	Partial     ReadinessReportGapsReason = "partial"
+)
+
+// Valid indicates whether the value is a known member of the ReadinessReportGapsReason enum.
+func (e ReadinessReportGapsReason) Valid() bool {
+	switch e {
+	case NeedsReview:
+		return true
+	case NotAssessed:
+		return true
+	case Partial:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReadinessReportStatus.
+const (
+	NotReady        ReadinessReportStatus = "not_ready"
+	NothingToAssess ReadinessReportStatus = "nothing_to_assess"
+	Ready           ReadinessReportStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the ReadinessReportStatus enum.
+func (e ReadinessReportStatus) Valid() bool {
+	switch e {
+	case NotReady:
+		return true
+	case NothingToAssess:
+		return true
+	case Ready:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SkillScope.
 const (
 	SkillScopeOrganization SkillScope = "organization"
@@ -255,6 +318,24 @@ type AgentProblem struct {
 	// Type Example: /problems/validation-failed
 	Type string `json:"type"`
 }
+
+// AssessmentItemEvidence defines model for AssessmentItemEvidence.
+type AssessmentItemEvidence struct {
+	Description        *string             `json:"description,omitempty"`
+	EvidenceId         openapi_types.UUID  `json:"evidence_id"`
+	EvidenceRevisionId *openapi_types.UUID `json:"evidence_revision_id,omitempty"`
+	FactTypeId         openapi_types.UUID  `json:"fact_type_id"`
+	PeriodFrom         openapi_types.Date  `json:"period_from"`
+	PeriodTo           openapi_types.Date  `json:"period_to"`
+	Revision           *int                `json:"revision,omitempty"`
+	Source             EvidenceSource      `json:"source"`
+	SourceUrl          *string             `json:"source_url,omitempty"`
+	Status             EvidenceStatus      `json:"status"`
+	Title              string              `json:"title"`
+}
+
+// AssessmentItemStatus defines model for AssessmentItemStatus.
+type AssessmentItemStatus string
 
 // Competency defines model for Competency.
 type Competency struct {
@@ -387,9 +468,13 @@ type CreateSkillInput struct {
 
 // DemoAnswer defines model for DemoAnswer.
 type DemoAnswer struct {
-	Comment       *string            `json:"comment,omitempty"`
-	RequirementId openapi_types.UUID `json:"requirement_id"`
-	Score         *int               `json:"score"`
+	Comment *string `json:"comment,omitempty"`
+
+	// NaReason Обязательная непустая причина для not_applicable.
+	NaReason      *string               `json:"na_reason,omitempty"`
+	RequirementId openapi_types.UUID    `json:"requirement_id"`
+	Score         *int                  `json:"score"`
+	Status        *AssessmentItemStatus `json:"status,omitempty"`
 }
 
 // DemoAnswerBatch defines model for DemoAnswerBatch.
@@ -399,30 +484,34 @@ type DemoAnswerBatch struct {
 
 // DemoReport defines model for DemoReport.
 type DemoReport struct {
-	Answered   int                `json:"answered"`
-	Id         openapi_types.UUID `json:"id"`
-	Items      []DemoReportItem   `json:"items"`
-	Levels     []DemoReportLevel  `json:"levels"`
-	MaxLevel   int                `json:"max_level"`
-	PeriodFrom openapi_types.Date `json:"period_from"`
-	PeriodTo   openapi_types.Date `json:"period_to"`
-	Status     string             `json:"status"`
-	Total      int                `json:"total"`
-	Type       string             `json:"type"`
-	UserMatrix DemoTrack          `json:"user_matrix"`
+	Answered    int                `json:"answered"`
+	Id          openapi_types.UUID `json:"id"`
+	Items       []DemoReportItem   `json:"items"`
+	Levels      []DemoReportLevel  `json:"levels"`
+	MaxLevel    int                `json:"max_level"`
+	PeriodFrom  openapi_types.Date `json:"period_from"`
+	PeriodTo    openapi_types.Date `json:"period_to"`
+	Status      string             `json:"status"`
+	SubmittedAt *time.Time         `json:"submitted_at,omitempty"`
+	Total       int                `json:"total"`
+	Type        string             `json:"type"`
+	UserMatrix  DemoTrack          `json:"user_matrix"`
 }
 
 // DemoReportItem defines model for DemoReportItem.
 type DemoReportItem struct {
-	Comment       string             `json:"comment"`
-	CriterionText string             `json:"criterion_text"`
-	GroupId       openapi_types.UUID `json:"group_id"`
-	GroupName     string             `json:"group_name"`
-	LevelId       openapi_types.UUID `json:"level_id"`
-	RequirementId openapi_types.UUID `json:"requirement_id"`
-	Score         *int               `json:"score"`
-	SkillId       openapi_types.UUID `json:"skill_id"`
-	SkillName     string             `json:"skill_name"`
+	Comment       string                   `json:"comment"`
+	CriterionText string                   `json:"criterion_text"`
+	Evidence      []AssessmentItemEvidence `json:"evidence"`
+	GroupId       openapi_types.UUID       `json:"group_id"`
+	GroupName     string                   `json:"group_name"`
+	LevelId       openapi_types.UUID       `json:"level_id"`
+	NaReason      *string                  `json:"na_reason,omitempty"`
+	RequirementId openapi_types.UUID       `json:"requirement_id"`
+	Score         *int                     `json:"score"`
+	SkillId       openapi_types.UUID       `json:"skill_id"`
+	SkillName     string                   `json:"skill_name"`
+	Status        AssessmentItemStatus     `json:"status"`
 }
 
 // DemoReportLevel defines model for DemoReportLevel.
@@ -826,6 +915,53 @@ type Problem struct {
 // Quarter Example: 2026-Q3
 type Quarter = string
 
+// ReadinessReport defines model for ReadinessReport.
+type ReadinessReport struct {
+	CriticalNotApplicable []struct {
+		CriterionText string             `json:"criterion_text"`
+		Reason        string             `json:"reason"`
+		RequirementId openapi_types.UUID `json:"requirement_id"`
+		SkillId       openapi_types.UUID `json:"skill_id"`
+		SkillName     string             `json:"skill_name"`
+	} `json:"critical_not_applicable"`
+	Gaps []struct {
+		BlocksReady   bool   `json:"blocks_ready"`
+		CriterionText string `json:"criterion_text"`
+		Critical      bool   `json:"critical"`
+
+		// Current Выставленный балл. Если действующей оценки нет, возвращается null.
+		Current *int `json:"current"`
+
+		// Delta Разность проходного и текущего балла. При current = null используется 0.
+		Delta         int                       `json:"delta"`
+		Fulfilment    float32                   `json:"fulfilment"`
+		Reason        ReadinessReportGapsReason `json:"reason"`
+		Required      bool                      `json:"required"`
+		RequirementId openapi_types.UUID        `json:"requirement_id"`
+		SkillId       openapi_types.UUID        `json:"skill_id"`
+		SkillName     string                    `json:"skill_name"`
+
+		// Target Проходной балл для требования.
+		Target int     `json:"target"`
+		Weight float32 `json:"weight"`
+	} `json:"gaps"`
+	Groups []struct {
+		Id      openapi_types.UUID `json:"id"`
+		Name    string             `json:"name"`
+		Percent *float32           `json:"percent"`
+		Weight  float32            `json:"weight"`
+	} `json:"groups"`
+	PassingScore int                   `json:"passing_score"`
+	Percent      *float32              `json:"percent"`
+	Status       ReadinessReportStatus `json:"status"`
+}
+
+// ReadinessReportGapsReason defines model for ReadinessReport.Gaps.Reason.
+type ReadinessReportGapsReason string
+
+// ReadinessReportStatus defines model for ReadinessReport.Status.
+type ReadinessReportStatus string
+
 // Skill Навык словаря. Для `system` поля владельца равны `null`.
 // Для `personal` заполнено `owner_user_id`, для `organization` — `owner_organization_id`.
 type Skill struct {
@@ -901,7 +1037,7 @@ type StoredEvidenceMatch struct {
 	RequirementId    *NullableUUID     `json:"requirement_id"`
 	SkillId          *NullableUUID     `json:"skill_id"`
 
-	// SkillName Название навыка рядом с skill_id; null
+	// SkillName Название навыка рядом с skill_id; null, если навык не указан.
 	SkillName    *string       `json:"skill_name"`
 	UserMatrixId *NullableUUID `json:"user_matrix_id"`
 }
@@ -1010,6 +1146,9 @@ type Conflict = Problem
 
 // DemoReadOnly RFC 9457 Problem Details с расширениями API
 type DemoReadOnly = Problem
+
+// DictionaryWriteForbidden RFC 9457 Problem Details с расширениями API
+type DictionaryWriteForbidden = Problem
 
 // Forbidden defines model for Forbidden.
 type Forbidden = AgentProblem
@@ -2420,6 +2559,15 @@ type DemoReadOnlyApplicationProblemPlusJSONResponse struct {
 	Headers DemoReadOnlyResponseHeaders
 }
 
+type DictionaryWriteForbiddenResponseHeaders struct {
+	XRequestID string
+}
+type DictionaryWriteForbiddenApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers DictionaryWriteForbiddenResponseHeaders
+}
+
 type ForbiddenResponseHeaders struct {
 	XRequestID string
 }
@@ -3133,6 +3281,29 @@ func (response CreateSkillCategory400ApplicationProblemPlusJSONResponse) VisitCr
 	return err
 }
 
+type CreateSkillCategory403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkillCategory403ApplicationProblemPlusJSONResponse) VisitCreateSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSkillCategory409ApplicationProblemPlusJSONResponse struct {
 	ConflictApplicationProblemPlusJSONResponse
 }
@@ -3253,6 +3424,29 @@ func (response PatchSkillCategory400ApplicationProblemPlusJSONResponse) VisitPat
 		w.Header().Set("X-Request-ID", v)
 	}
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkillCategory403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkillCategory403ApplicationProblemPlusJSONResponse) VisitPatchSkillCategoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3501,6 +3695,29 @@ func (response CreateSkill400ApplicationProblemPlusJSONResponse) VisitCreateSkil
 	return err
 }
 
+type CreateSkill403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSkill403ApplicationProblemPlusJSONResponse) VisitCreateSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSkill404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -3637,6 +3854,29 @@ func (response PatchSkill400ApplicationProblemPlusJSONResponse) VisitPatchSkillR
 		w.Header().Set("X-Request-ID", v)
 	}
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSkill403ApplicationProblemPlusJSONResponse struct {
+	DictionaryWriteForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSkill403ApplicationProblemPlusJSONResponse) VisitPatchSkillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Request-ID", response.Headers.XRequestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Request-ID: %w", err)
+		}
+		w.Header().Set("X-Request-ID", v)
+	}
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

@@ -1,9 +1,29 @@
 {{define "content"}}
 {{template "page-header" dict "Title" .Title}}
 {{$report := .Data.Report}}
-<p class="text-sm text-slate-600">Период: <time>{{$report.PeriodFrom}}</time> — <time>{{$report.PeriodTo}}</time></p>
+{{$readOnly := or $.ReadOnly (eq $report.Status "submitted")}}
+<div class="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+  <p>Период: <time>{{$report.PeriodFrom}}</time> — <time>{{$report.PeriodTo}}</time></p>
+  {{if eq $report.Status "submitted"}}
+  {{template "badge" dict "Text" "Отправлен" "Tone" "success"}}
+  {{if $report.SubmittedAt}}<span class="text-xs text-slate-500">Зафиксирован: {{$report.SubmittedAt.Format "2006-01-02 15:04"}}</span>{{end}}
+  {{else}}
+  {{template "badge" dict "Text" "Черновик" "Tone" "neutral"}}
+  {{end}}
+</div>
+{{if .Data.Error}}
+<p role="alert" class="mt-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{.Data.Error}}</p>
+{{end}}
 <div id="report-progress" class="mt-3" aria-live="polite">{{template "report-progress" $report}}</div>
-<a class="mt-3 btn btn-secondary" href="{{printf "/reports/%s/profile?%s" $report.Track.ID .Data.Query}}">Роза ветров</a>
+<div class="mt-3 flex flex-wrap items-center gap-2">
+  <a class="btn btn-secondary" href="{{printf "/reports/%s/profile?%s" $report.Track.ID .Data.Query}}">Роза ветров</a>
+  <a class="btn btn-secondary" href="{{printf "/reports/%s/gaps?%s" $report.Track.ID .Data.Query}}">Гэпы</a>
+  {{if not $readOnly}}
+  <form method="post" action="{{printf "/reports/%s/submit?%s" $report.Track.ID .Data.Query}}">
+    <button class="btn btn-primary">Отправить отчёт</button>
+  </form>
+  {{end}}
+</div>
 
 
 <div id="report-answers" class="mt-3 grid gap-4">
@@ -11,7 +31,8 @@
   <section class="card wrap-anywhere">
     <h2 class="text-lg font-semibold">{{.Name}}</h2>
     {{range .Items}}
-    {{if $.ReadOnly}}
+    {{$item := .}}
+    {{if $readOnly}}
     <div class="mt-3 grid gap-2">
     {{else}}
     {{$action := printf "/reports/%s/items/%s?%s" $report.Track.ID .RequirementID $.Data.Query}}
@@ -23,21 +44,24 @@
       <h3 class="font-medium">{{.SkillName}}</h3>
       <p>{{.Criterion}}</p>
       <label>Оценка
-        <select name="score" class="input"{{if $.ReadOnly}} disabled{{end}}>
-          <option value=""{{if not .Score}} selected{{end}}>Без оценки</option>
+        <select name="score" class="input"{{if $readOnly}} disabled{{end}}>
+          <option value=""{{if and (not .Score) (ne .Status "not_applicable")}} selected{{end}}>Без оценки</option>
           <option value="0"{{if scoreIs .Score 0}} selected{{end}}>Не владею</option>
-          {{$item := .}}
           {{range $report.Levels}}
           {{if le .Score $report.MaxLevel}}
           <option value="{{.Score}}"{{if scoreIs $item.Score .Score}} selected{{end}}>{{.Name}}</option>
           {{end}}
           {{end}}
+          <option value="na"{{if eq .Status "not_applicable"}} selected{{end}}>Неприменимо (N/A)</option>
         </select>
       </label>
-      <label>Комментарий
-        <textarea name="comment" class="input" rows="2" maxlength="4000"{{if $.ReadOnly}} readonly{{end}}>{{.Comment}}</textarea>
+      <label>Причина N/A
+        <textarea name="na_reason" class="input" rows="1" maxlength="4000"{{if $readOnly}} readonly{{end}}>{{.NAReason}}</textarea>
       </label>
-    {{if $.ReadOnly}}
+      <label>Комментарий
+        <textarea name="comment" class="input" rows="2" maxlength="4000"{{if $readOnly}} readonly{{end}}>{{.Comment}}</textarea>
+      </label>
+    {{if $readOnly}}
     </div>
     {{else}}
       <div class="flex flex-wrap items-center gap-2">
@@ -47,6 +71,48 @@
       </div>
     </form>
     {{end}}
+
+    <div class="mt-2 border-t border-slate-200 pt-2 text-sm">
+      <p class="font-medium text-slate-700">Обоснование (факты)</p>
+      {{if .Evidence}}
+      <ul class="mt-1 grid gap-1">
+        {{range .Evidence}}
+        <li class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            {{if .SourceURL}}
+            <a class="underline" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">{{.Title}}</a>
+            {{else}}
+            <span>{{.Title}}</span>
+            {{end}}
+            <span class="text-xs text-slate-500">({{.PeriodFrom}} - {{.PeriodTo}}{{if .Revision}}, v{{.Revision}}{{end}})</span>
+            {{if and (not $readOnly) (ne .Status "accepted") (ne .Status "edited")}}
+            {{template "badge" dict "Text" "Отозван - открепите перед отправкой" "Tone" "danger"}}
+            {{end}}
+          </div>
+          {{if not $readOnly}}
+          <form method="post" action="{{printf "/reports/%s/items/%s/evidence/%s/detach?%s" $report.Track.ID $item.RequirementID .EvidenceID $.Data.Query}}">
+            <button class="btn btn-secondary">Открепить</button>
+          </form>
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="mt-1 text-slate-500">Факты не прикреплены.</p>
+      {{end}}
+      {{$choices := availableForItem . $.Data.AvailableEvidence}}
+      {{if and (not $readOnly) $choices}}
+      <form method="post" action="{{printf "/reports/%s/items/%s/evidence?%s" $report.Track.ID .RequirementID $.Data.Query}}" class="mt-2 flex flex-wrap items-center gap-2">
+        <select name="evidence_id" class="input" required>
+          <option value="">Выберите факт…</option>
+          {{range $choices}}
+          <option value="{{.ID}}">{{.Title}} ({{.PeriodFrom.Format "2006-01-02"}} - {{.PeriodTo.Format "2006-01-02"}})</option>
+          {{end}}
+        </select>
+        <button class="btn btn-secondary">Прикрепить</button>
+      </form>
+      {{end}}
+    </div>
     {{end}}
   </section>
   {{else}}
@@ -56,7 +122,7 @@
 {{end}}
 
 {{define "report-progress"}}
-<p>Оценено {{.Answered}} из {{.Total}}</p>
+<p>Заполнено {{.Answered}} из {{.Total}}</p>
 {{if .Total}}<progress class="w-full" value="{{.Answered}}" max="{{.Total}}" aria-label="Прогресс заполнения"></progress>{{end}}
 {{end}}
 

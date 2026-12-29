@@ -29,7 +29,7 @@ type TrackSummary struct {
 func (s *Repository) DemoOverview(ctx context.Context, owner uuid.UUID, period Period) (Overview, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT um.id, m.name, cur.name AS current_level, target.name AS target_level,
-		       a.id IS NOT NULL AS has_report, count(i.score) AS answered, count(i.assessment_id) AS total
+		       a.id IS NOT NULL AS has_report, count(*) FILTER (WHERE i.status <> 'unassessed') AS answered, count(i.assessment_id) AS total
 		FROM user_matrices um
 		JOIN matrix_versions v ON v.id = um.matrix_version_id
 		JOIN matrices m ON m.id = v.matrix_id

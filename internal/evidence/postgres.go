@@ -263,6 +263,18 @@ func (r *Repository) Delete(ctx context.Context, userID, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
+		var used bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM assessment_item_evidence aie
+				JOIN assessments a ON a.id = aie.assessment_id
+				WHERE aie.evidence_id = $1 AND a.status = 'submitted'
+			)`, id).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return fmt.Errorf("%w: cannot delete a fact referenced by a submitted assessment", ErrInUse)
+		}
 		if !cur.Status.Deletable() {
 			return fmt.Errorf("%w: only a suggested fact can be deleted, withdraw a %s one instead", ErrTransition, cur.Status)
 		}

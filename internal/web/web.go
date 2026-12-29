@@ -7,6 +7,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -19,8 +20,10 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/Screener-masterskaya/Screener_backend/internal/demosession"
+	"github.com/Screener-masterskaya/Screener_backend/internal/evidence"
 	"github.com/Screener-masterskaya/Screener_backend/internal/httpmw"
 	"github.com/Screener-masterskaya/Screener_backend/internal/manager"
 	"github.com/Screener-masterskaya/Screener_backend/internal/matrix/catalog"
@@ -51,6 +54,11 @@ var (
 	uiKitNav        = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
 )
 
+// EvidenceLister lists the owner's evidence facts for attaching them to draft assessments.
+type EvidenceLister interface {
+	List(ctx context.Context, userID uuid.UUID, f evidence.Filter) (evidence.Page, error)
+}
+
 // Options configures the UI.
 type Options struct {
 	// UIKit enables the /ui-kit component showcase and its menu entry.
@@ -63,6 +71,7 @@ type Options struct {
 	HomeMiddleware  func(http.Handler) http.Handler
 	AssessmentStore AssessmentStore
 	EvidenceStore   EvidenceStore
+	EvidenceLister  EvidenceLister
 	FactTypes       FactTypeLister
 	DemoMode        bool
 	DemoStore       demosession.Store
@@ -93,6 +102,7 @@ type Handler struct {
 	uiKit            bool
 	nav              []navItem
 	reportStore      AssessmentStore
+	evidenceLister   EvidenceLister
 	reportMiddleware func(http.Handler) http.Handler
 	evidenceStore    EvidenceStore
 	factTypes        FactTypeLister
@@ -106,8 +116,12 @@ type Handler struct {
 // New parses all templates once. A broken template fails here, at startup,
 // instead of on the first request that uses it.
 func New(log *slog.Logger, opts Options) (*Handler, error) {
-	base, err := template.New("").Funcs(template.FuncMap{"dict": dict, "scoreIs": scoreIs, "teamCardURL": teamCardURL}).
-		ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html", "templates/evidence.html")
+	base, err := template.New("").Funcs(template.FuncMap{
+		"dict":             dict,
+		"scoreIs":          scoreIs,
+		"teamCardURL":      teamCardURL,
+		"availableForItem": availableForItem,
+	}).ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html", "templates/evidence.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout: %w", err)
 	}
@@ -153,6 +167,7 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		matrixReader:     opts.MatrixReader,
 		readCard:         opts.ReadCard,
 		reportStore:      opts.AssessmentStore,
+		evidenceLister:   opts.EvidenceLister,
 		reportMiddleware: opts.HomeMiddleware,
 		evidenceStore:    opts.EvidenceStore,
 		factTypes:        opts.FactTypes,

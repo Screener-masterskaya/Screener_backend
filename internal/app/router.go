@@ -42,6 +42,7 @@ func newRouter(
 	dictionaryService api.DictionaryService,
 	matrixReader catalog.Reader,
 	writeSchemas api.DictionaryWriteSchemas,
+	dictionaryWriteToken string,
 	readCard manager.ReadCard,
 	cardSession func(http.Handler) http.Handler,
 ) chi.Router {
@@ -68,7 +69,7 @@ func newRouter(
 	if dictionaryService != nil || matrixReader != nil || readCard != nil {
 		h := api.New(dictionaryService, matrixReader, log)
 		h.ReadCard, h.CardSession = readCard, cardSession
-		h.Register(router, writeSchemas)
+		h.Register(router, writeSchemas, dictionaryWriteToken)
 	}
 	return router
 }
