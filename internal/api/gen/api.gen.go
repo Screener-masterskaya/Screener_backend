@@ -680,14 +680,16 @@ type EvidenceRequirementLink struct {
 	OverrideRevision *OverrideRevision `json:"override_revision"`
 	RequirementId    UUID              `json:"requirement_id"`
 	SkillId          UUID              `json:"skill_id"`
+	SkillName        string            `json:"skill_name"`
 	UserMatrixId     UUID              `json:"user_matrix_id"`
 }
 
 // EvidenceSkillLink defines model for EvidenceSkillLink.
 type EvidenceSkillLink struct {
-	CreatedBy UUID `json:"created_by"`
-	MatchId   UUID `json:"match_id"`
-	SkillId   UUID `json:"skill_id"`
+	CreatedBy UUID   `json:"created_by"`
+	MatchId   UUID   `json:"match_id"`
+	SkillId   UUID   `json:"skill_id"`
+	SkillName string `json:"skill_name"`
 }
 
 // EvidenceSource defines model for EvidenceSource.
@@ -847,13 +849,14 @@ type OverrideRevision = int
 
 // OwnerEvidence defines model for OwnerEvidence.
 type OwnerEvidence struct {
-	CreatedAt   time.Time             `json:"created_at"`
-	CreatedBy   UUID                  `json:"created_by"`
-	Description *string               `json:"description"`
-	ExternalId  *string               `json:"external_id"`
-	FactTypeId  UUID                  `json:"fact_type_id"`
-	Id          UUID                  `json:"id"`
-	Matches     []StoredEvidenceMatch `json:"matches"`
+	CreatedAt    time.Time             `json:"created_at"`
+	CreatedBy    UUID                  `json:"created_by"`
+	Description  *string               `json:"description"`
+	ExternalId   *string               `json:"external_id"`
+	FactTypeId   UUID                  `json:"fact_type_id"`
+	FactTypeName string                `json:"fact_type_name"`
+	Id           UUID                  `json:"id"`
+	Matches      []StoredEvidenceMatch `json:"matches"`
 
 	// Period Обозначение квартала при точном совпадении дат. Для произвольного периода null.
 	Period       *NullableQuarter          `json:"period"`
@@ -1033,7 +1036,10 @@ type StoredEvidenceMatch struct {
 	Reason           string            `json:"reason"`
 	RequirementId    *NullableUUID     `json:"requirement_id"`
 	SkillId          *NullableUUID     `json:"skill_id"`
-	UserMatrixId     *NullableUUID     `json:"user_matrix_id"`
+
+	// SkillName Название навыка рядом с skill_id; null, если навык не указан.
+	SkillName    *string       `json:"skill_name"`
+	UserMatrixId *NullableUUID `json:"user_matrix_id"`
 }
 
 // StoredEvidenceResult defines model for StoredEvidenceResult.

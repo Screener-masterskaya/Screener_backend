@@ -493,8 +493,9 @@ func writeEvidenceJSON(w http.ResponseWriter, status int, value any) {
 func toOwnerEvidence(ev evidence.Evidence) gen.OwnerEvidence {
 	out := gen.OwnerEvidence{
 		Id: ev.ID, Title: ev.Title, Description: ev.Description, FactTypeId: ev.FactTypeID,
-		Period:     quarterOf(ev.PeriodFrom, ev.PeriodTo),
-		PeriodFrom: openapi_types.Date{Time: ev.PeriodFrom}, PeriodTo: openapi_types.Date{Time: ev.PeriodTo},
+		FactTypeName: ev.FactTypeName,
+		Period:       quarterOf(ev.PeriodFrom, ev.PeriodTo),
+		PeriodFrom:   openapi_types.Date{Time: ev.PeriodFrom}, PeriodTo: openapi_types.Date{Time: ev.PeriodTo},
 		Source: gen.EvidenceSource(ev.Source), SourceUrl: ev.SourceURL, ExternalId: ev.ExternalID,
 		Status: gen.EvidenceStatus(ev.Status), CreatedBy: ev.CreatedBy,
 		CreatedAt: ev.CreatedAt, UpdatedAt: ev.UpdatedAt,
@@ -509,20 +510,21 @@ func toOwnerEvidence(ev evidence.Evidence) gen.OwnerEvidence {
 			confidence = &c
 		}
 		out.Matches[i] = gen.StoredEvidenceMatch{
-			Id: m.ID, SkillId: m.SkillID, RequirementId: m.RequirementID, UserMatrixId: m.TrackID,
-			MatrixVersionId: m.VersionID, CriterionText: m.Criterion, OverrideId: m.OverrideID,
-			OverrideRevision: m.OverrideRevision, Confidence: confidence, Reason: m.Reason,
-			ProposedBy: m.ProposedBy, CreatedAt: m.CreatedAt,
+			Id: m.ID, SkillId: m.SkillID, SkillName: m.SkillName, RequirementId: m.RequirementID,
+			UserMatrixId: m.TrackID, MatrixVersionId: m.VersionID, CriterionText: m.Criterion,
+			OverrideId: m.OverrideID, OverrideRevision: m.OverrideRevision, Confidence: confidence,
+			Reason: m.Reason, ProposedBy: m.ProposedBy, CreatedAt: m.CreatedAt,
 		}
 	}
 	for i, l := range ev.Skills {
-		out.Skills[i] = gen.EvidenceSkillLink{SkillId: l.SkillID, MatchId: l.MatchID, CreatedBy: l.CreatedBy}
+		out.Skills[i] = gen.EvidenceSkillLink{SkillId: l.SkillID, SkillName: l.SkillName, MatchId: l.MatchID, CreatedBy: l.CreatedBy}
 	}
 	for i, l := range ev.Requirements {
 		out.Requirements[i] = gen.EvidenceRequirementLink{
 			RequirementId: l.RequirementID, UserMatrixId: l.TrackID, MatrixVersionId: l.VersionID,
-			SkillId: l.SkillID, CriterionText: l.Criterion, OverrideId: l.OverrideID,
-			OverrideRevision: l.OverrideRevision, MatchId: l.MatchID, CreatedBy: l.CreatedBy,
+			SkillId: l.SkillID, SkillName: l.SkillName, CriterionText: l.Criterion,
+			OverrideId: l.OverrideID, OverrideRevision: l.OverrideRevision,
+			MatchId: l.MatchID, CreatedBy: l.CreatedBy,
 		}
 	}
 	return out

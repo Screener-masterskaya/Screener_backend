@@ -1,0 +1,87 @@
+{{define "evidence-page"}}
+{{template "page-header" dict "Title" .Title}}
+<div class="mb-3 flex flex-wrap gap-2">
+  <a class="btn {{if .Data.IsQueue}}btn-primary{{else}}btn-secondary{{end}}" href="/evidence?status=suggested">Очередь подтверждений</a>
+  <a class="btn {{if .Data.IsAchievements}}btn-primary{{else}}btn-secondary{{end}}" href="/evidence?status=accepted">Мои достижения</a>
+</div>
+{{with .Data}}{{template "evidence-list" .}}{{end}}
+{{end}}
+
+{{define "evidence-list"}}
+<div id="evidence-list" aria-live="polite">
+  {{with .Error}}{{template "error-state" dict "Title" "Не удалось выполнить действие" "Text" .}}{{end}}
+  {{range .Items}}
+  <article class="card mt-3 wrap-anywhere">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-lg font-semibold">{{.Title}}</h2>
+      {{template "badge" dict "Text" .Status "Tone" .StatusTone}}
+    </div>
+    {{if .Description}}<p class="mt-1 text-sm text-slate-600">{{.Description}}</p>{{end}}
+    <dl class="mt-3 grid gap-1 text-sm text-slate-600 sm:grid-cols-2">
+      <div><dt class="font-medium">Источник</dt><dd>{{.Source}}{{if .HasSourceURL}} · <a href="{{.SourceURL}}" rel="noopener noreferrer">{{.SourceURL}}</a>{{end}}</dd></div>
+      <div><dt class="font-medium">Период</dt><dd>{{.Period}}</dd></div>
+      <div><dt class="font-medium">Тип факта</dt><dd>{{.FactTypeName}}</dd></div>
+    </dl>
+    {{if .Primary}}
+    <p class="mt-3 text-sm"><span class="font-medium">Основная компетенция:</span> {{.Primary.SkillName}}{{if .Primary.Confidence}} · {{.Primary.Confidence}}{{end}}{{if .MoreMatches}} <span class="text-slate-500">и ещё {{.MoreMatches}}</span>{{end}}</p>
+    {{end}}
+    {{if .Matches}}
+    <details class="mt-3 text-sm">
+      <summary>Все предложенные компетенции ({{len .Matches}})</summary>
+      <div class="mt-3 grid gap-1">
+        {{range .Matches}}
+        <p><span class="font-medium">{{.SkillName}}</span>{{if .Confidence}} · {{.Confidence}}{{end}}{{if .Reason}} — {{.Reason}}{{end}} <span class="text-slate-500">· предложено: {{.ProposedBy}}</span></p>
+        {{end}}
+      </div>
+    </details>
+    {{end}}
+    {{if .ShowActions}}
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <form method="post" action="/evidence/{{.ID}}/accept?status={{$.Status}}" hx-post="/evidence/{{.ID}}/accept?status={{$.Status}}" hx-target="#evidence-list" hx-swap="outerHTML">
+        <button type="submit" class="btn btn-primary">Принять</button>
+      </form>
+      <form method="post" action="/evidence/{{.ID}}/reject?status={{$.Status}}" hx-post="/evidence/{{.ID}}/reject?status={{$.Status}}" hx-target="#evidence-list" hx-swap="outerHTML">
+        <button type="submit" class="btn btn-secondary">Отклонить</button>
+      </form>
+    </div>
+    <details class="mt-3">
+      <summary class="btn btn-secondary">Исправить</summary>
+      <form method="post" action="/evidence/{{.ID}}/edit?status={{$.Status}}" hx-post="/evidence/{{.ID}}/edit?status={{$.Status}}" hx-target="#evidence-list" hx-swap="outerHTML" class="mt-3 grid gap-2">
+        <label class="label" for="title-{{.ID}}">Название</label>
+        <input class="input" id="title-{{.ID}}" name="title" value="{{.Title}}" required>
+        <label class="label" for="description-{{.ID}}">Описание</label>
+        <textarea class="input" id="description-{{.ID}}" name="description" rows="2">{{.Description}}</textarea>
+        <label class="label" for="fact-type-{{.ID}}">Тип факта</label>
+        <select class="input" id="fact-type-{{.ID}}" name="fact_type_id" required>
+          {{range .FactTypeOptions}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <div>
+            <label class="label" for="period-from-{{.ID}}">Период с</label>
+            <input class="input" id="period-from-{{.ID}}" name="period_from" type="date" value="{{.PeriodFrom}}" required>
+          </div>
+          <div>
+            <label class="label" for="period-to-{{.ID}}">Период по</label>
+            <input class="input" id="period-to-{{.ID}}" name="period_to" type="date" value="{{.PeriodTo}}" required>
+          </div>
+        </div>
+        <label class="label" for="source-url-{{.ID}}">Ссылка на источник</label>
+        <input class="input" id="source-url-{{.ID}}" name="source_url" type="url" value="{{.SourceURL}}">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+          <span class="htmx-indicator text-sm">Сохраняем…</span>
+        </div>
+      </form>
+    </details>
+    {{end}}
+  </article>
+  {{else}}
+  {{template "empty-state" dict "Title" .EmptyTitle "Text" .EmptyText}}
+  {{end}}
+  {{if .NextHref}}
+  <div class="mt-3">
+    <a class="btn btn-secondary" href="{{.NextHref}}">Показать ещё</a>
+  </div>
+  {{end}}
+</div>
+{{end}}

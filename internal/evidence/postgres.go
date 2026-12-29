@@ -482,7 +482,8 @@ func loadByExternalID(ctx context.Context, q querier, userID uuid.UUID, external
 	return load(ctx, q, userID, id, false)
 }
 
-// attachLinks fills matches and links of items with three queries for the whole page.
+// attachLinks fills matches, links and dictionary names of items. Names are joined
+// here beside the ids so the API can show them without a second round trip.
 func attachLinks(ctx context.Context, q querier, items []Evidence) error {
 	if len(items) == 0 {
 		return nil
@@ -506,15 +507,43 @@ func attachLinks(ctx context.Context, q querier, items []Evidence) error {
 	}
 
 	err := collect(`
-		SELECT evidence_id, id, skill_id, requirement_id, user_matrix_id, matrix_version_id, criterion_text,
-		       override_id, override_revision, confidence, reason, proposed_by, created_at
-		FROM evidence_match WHERE evidence_id = ANY($1) ORDER BY created_at, id`,
+		SELECT e.id, ft.name
+		FROM evidence e
+		JOIN fact_types ft ON ft.id = e.fact_type_id
+		WHERE e.id = ANY($1)`,
+		func(row pgx.CollectableRow) error {
+			var id uuid.UUID
+			var name string
+			if err := row.Scan(&id, &name); err != nil {
+				return err
+			}
+			byID[id].FactTypeName = name
+			return nil
+		})
+	if err != nil {
+		return err
+	}
+
+	err = collect(`
+		SELECT em.evidence_id, em.id, em.skill_id, em.requirement_id, em.user_matrix_id,
+		       em.matrix_version_id, em.criterion_text, em.override_id, em.override_revision,
+		       em.confidence, em.reason, em.proposed_by, em.created_at,
+		       COALESCE(direct.name, via_requirement.name)
+		FROM evidence_match em
+		LEFT JOIN skills direct ON direct.id = em.skill_id
+		LEFT JOIN level_requirements lr
+		       ON lr.matrix_version_id = em.matrix_version_id AND lr.id = em.requirement_id
+		LEFT JOIN matrix_skills ms
+		       ON ms.matrix_version_id = lr.matrix_version_id AND ms.id = lr.matrix_skill_id
+		LEFT JOIN skills via_requirement ON via_requirement.id = ms.skill_id
+		WHERE em.evidence_id = ANY($1)
+		ORDER BY em.created_at, em.id`,
 		func(row pgx.CollectableRow) error {
 			var evidenceID uuid.UUID
 			var m Match
 			if err := row.Scan(&evidenceID, &m.ID, &m.SkillID, &m.RequirementID, &m.TrackID, &m.VersionID,
 				&m.Criterion, &m.OverrideID, &m.OverrideRevision, &m.Confidence, &m.Reason, &m.ProposedBy,
-				&m.CreatedAt); err != nil {
+				&m.CreatedAt, &m.SkillName); err != nil {
 				return err
 			}
 			byID[evidenceID].Matches = append(byID[evidenceID].Matches, m)
@@ -525,12 +554,15 @@ func attachLinks(ctx context.Context, q querier, items []Evidence) error {
 	}
 
 	err = collect(`
-		SELECT evidence_id, skill_id, match_id, created_by
-		FROM evidence_skill WHERE evidence_id = ANY($1) ORDER BY created_at, skill_id`,
+		SELECT es.evidence_id, es.skill_id, s.name, es.match_id, es.created_by
+		FROM evidence_skill es
+		JOIN skills s ON s.id = es.skill_id
+		WHERE es.evidence_id = ANY($1)
+		ORDER BY es.created_at, es.skill_id`,
 		func(row pgx.CollectableRow) error {
 			var evidenceID uuid.UUID
 			var l SkillLink
-			if err := row.Scan(&evidenceID, &l.SkillID, &l.MatchID, &l.CreatedBy); err != nil {
+			if err := row.Scan(&evidenceID, &l.SkillID, &l.SkillName, &l.MatchID, &l.CreatedBy); err != nil {
 				return err
 			}
 			byID[evidenceID].Skills = append(byID[evidenceID].Skills, l)
@@ -541,14 +573,18 @@ func attachLinks(ctx context.Context, q querier, items []Evidence) error {
 	}
 
 	return collect(`
-		SELECT evidence_id, requirement_id, user_matrix_id, matrix_version_id, skill_id, criterion_text,
-		       override_id, override_revision, match_id, created_by
-		FROM evidence_requirement WHERE evidence_id = ANY($1) ORDER BY created_at, id`,
+		SELECT er.evidence_id, er.requirement_id, er.user_matrix_id, er.matrix_version_id,
+		       er.skill_id, s.name, er.criterion_text, er.override_id, er.override_revision,
+		       er.match_id, er.created_by
+		FROM evidence_requirement er
+		JOIN skills s ON s.id = er.skill_id
+		WHERE er.evidence_id = ANY($1)
+		ORDER BY er.created_at, er.id`,
 		func(row pgx.CollectableRow) error {
 			var evidenceID uuid.UUID
 			var l RequirementLink
 			if err := row.Scan(&evidenceID, &l.RequirementID, &l.TrackID, &l.VersionID, &l.SkillID,
-				&l.Criterion, &l.OverrideID, &l.OverrideRevision, &l.MatchID, &l.CreatedBy); err != nil {
+				&l.SkillName, &l.Criterion, &l.OverrideID, &l.OverrideRevision, &l.MatchID, &l.CreatedBy); err != nil {
 				return err
 			}
 			byID[evidenceID].Requirements = append(byID[evidenceID].Requirements, l)

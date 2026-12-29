@@ -1616,10 +1616,11 @@ components:
     StoredEvidenceMatch:
       type: object
       description: Предложение связи. Не меняется при правке факта.
-      required: [id, skill_id, requirement_id, user_matrix_id, matrix_version_id, criterion_text, override_id, override_revision, confidence, reason, proposed_by, created_at]
+      required: [id, skill_id, skill_name, requirement_id, user_matrix_id, matrix_version_id, criterion_text, override_id, override_revision, confidence, reason, proposed_by, created_at]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         skill_id: {$ref: '#/components/schemas/NullableUUID'}
+        skill_name: {type: string, nullable: true, description: 'Название навыка рядом с skill_id; null, если навык не указан.'}
         requirement_id: {$ref: '#/components/schemas/NullableUUID'}
         user_matrix_id: {$ref: '#/components/schemas/NullableUUID'}
         matrix_version_id: {$ref: '#/components/schemas/NullableUUID'}
@@ -1632,19 +1633,21 @@ components:
         created_at: {type: string, format: date-time}
     EvidenceSkillLink:
       type: object
-      required: [skill_id, match_id, created_by]
+      required: [skill_id, skill_name, match_id, created_by]
       properties:
         skill_id: {$ref: '#/components/schemas/UUID'}
+        skill_name: {type: string}
         match_id: {$ref: '#/components/schemas/UUID'}
         created_by: {$ref: '#/components/schemas/UUID'}
     EvidenceRequirementLink:
       type: object
-      required: [requirement_id, user_matrix_id, matrix_version_id, skill_id, criterion_text, override_id, override_revision, match_id, created_by]
+      required: [requirement_id, user_matrix_id, matrix_version_id, skill_id, skill_name, criterion_text, override_id, override_revision, match_id, created_by]
       properties:
         requirement_id: {$ref: '#/components/schemas/UUID'}
         user_matrix_id: {$ref: '#/components/schemas/UUID'}
         matrix_version_id: {$ref: '#/components/schemas/UUID'}
         skill_id: {$ref: '#/components/schemas/UUID'}
+        skill_name: {type: string}
         criterion_text: {type: string}
         override_id: {$ref: '#/components/schemas/NullableUUID'}
         override_revision: {$ref: '#/components/schemas/OverrideRevision'}
@@ -1652,12 +1655,13 @@ components:
         created_by: {$ref: '#/components/schemas/UUID'}
     OwnerEvidence:
       type: object
-      required: [id, title, description, fact_type_id, period, period_from, period_to, source, source_url, external_id, status, created_by, created_at, updated_at, matches, skills, requirements]
+      required: [id, title, description, fact_type_id, fact_type_name, period, period_from, period_to, source, source_url, external_id, status, created_by, created_at, updated_at, matches, skills, requirements]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         title: {type: string}
         description: {type: string, nullable: true}
         fact_type_id: {$ref: '#/components/schemas/UUID'}
+        fact_type_name: {type: string}
         period: {$ref: '#/components/schemas/NullableQuarter'}
         period_from: {type: string, format: date}
         period_to: {type: string, format: date}

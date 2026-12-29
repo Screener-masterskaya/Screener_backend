@@ -47,9 +47,11 @@ type navItem struct {
 }
 
 var (
-	homeNav     = navItem{Key: "home", Label: "Главная", Href: "/"}
-	matricesNav = navItem{Key: "matrices", Label: "Библиотека матриц", Href: "/matrices"}
-	uiKitNav    = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
+	homeNav         = navItem{Key: "home", Label: "Главная", Href: "/"}
+	matricesNav     = navItem{Key: "matrices", Label: "Библиотека матриц", Href: "/matrices"}
+	evidenceNav     = navItem{Key: "evidence", Label: "Очередь", Href: "/evidence?status=suggested"}
+	achievementsNav = navItem{Key: "achievements", Label: "Мои достижения", Href: "/evidence?status=accepted"}
+	uiKitNav        = navItem{Key: "ui-kit", Label: "Компоненты", Href: "/ui-kit"}
 )
 
 // EvidenceLister lists the owner's evidence facts for attaching them to draft assessments.
@@ -68,7 +70,9 @@ type Options struct {
 	// HomeMiddleware establishes an owner for reports and for the non-demo home page.
 	HomeMiddleware  func(http.Handler) http.Handler
 	AssessmentStore AssessmentStore
+	EvidenceStore   EvidenceStore
 	EvidenceLister  EvidenceLister
+	FactTypes       FactTypeLister
 	DemoMode        bool
 	DemoStore       demosession.Store
 	SecureCookies   bool
@@ -100,6 +104,8 @@ type Handler struct {
 	reportStore      AssessmentStore
 	evidenceLister   EvidenceLister
 	reportMiddleware func(http.Handler) http.Handler
+	evidenceStore    EvidenceStore
+	factTypes        FactTypeLister
 	matrixReader     catalog.Reader
 	readCard         manager.ReadCard
 	demoMode         bool
@@ -115,7 +121,7 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		"scoreIs":          scoreIs,
 		"teamCardURL":      teamCardURL,
 		"availableForItem": availableForItem,
-	}).ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html")
+	}).ParseFS(assets, "templates/layout.html", "templates/components.html", "templates/team.html", "templates/evidence.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout: %w", err)
 	}
@@ -148,6 +154,9 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 	if opts.MatrixReader != nil {
 		nav = append(nav, matricesNav)
 	}
+	if opts.EvidenceStore != nil && opts.HomeMiddleware != nil {
+		nav = append(nav, evidenceNav, achievementsNav)
+	}
 	if opts.UIKit {
 		nav = append(nav, uiKitNav)
 	}
@@ -160,6 +169,8 @@ func New(log *slog.Logger, opts Options) (*Handler, error) {
 		reportStore:      opts.AssessmentStore,
 		evidenceLister:   opts.EvidenceLister,
 		reportMiddleware: opts.HomeMiddleware,
+		evidenceStore:    opts.EvidenceStore,
+		factTypes:        opts.FactTypes,
 		static:           http.StripPrefix("/static/", noDirListing(http.FileServerFS(staticFS))),
 		uiKit:            opts.UIKit,
 		nav:              nav,
@@ -203,6 +214,9 @@ func (h *Handler) Routes(r chi.Router) {
 		if h.uiKit {
 			public.Get("/ui-kit", h.uiKitPage)
 			r.Get("/ui-kit/demo", h.uiKitDemo)
+		}
+		if h.evidenceStore != nil && h.reportMiddleware != nil {
+			h.evidenceRoutes(r.With(http.NewCrossOriginProtection().Handler, h.reportMiddleware))
 		}
 	})
 	r.Handle("/static/*", h.static)

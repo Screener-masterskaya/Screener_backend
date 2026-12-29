@@ -223,18 +223,22 @@ func TestRepository(t *testing.T) {
 		assert.True(t, in.PeriodFrom.Equal(got.PeriodFrom))
 		assert.True(t, in.PeriodTo.Equal(got.PeriodTo))
 		assert.Equal(t, f.owner, got.CreatedBy)
+		assert.Equal(t, "Code Review", got.FactTypeName)
 
 		// The owner's link is a match without confidence, confirmed at once.
 		require.Len(t, got.Matches, 1)
 		m := got.Matches[0]
 		assert.Nil(t, m.Confidence, "a manual match has no confidence")
+		assert.Equal(t, "SQL", *m.SkillName)
 		assert.Equal(t, "Запросы в отчёте", m.Reason)
 		assert.Equal(t, f.owner, m.ProposedBy)
 		require.Len(t, got.Skills, 1)
+		assert.Equal(t, "SQL", got.Skills[0].SkillName)
 		assert.Equal(t, m.ID, got.Skills[0].MatchID)
 		require.Len(t, got.Requirements, 1)
 		assert.Equal(t, "Пишет запрос с соединением таблиц", got.Requirements[0].Criterion)
 		assert.Equal(t, f.sqlSkill, got.Requirements[0].SkillID)
+		assert.Equal(t, "SQL", got.Requirements[0].SkillName)
 		assert.Equal(t, f.ownerTrack, got.Requirements[0].TrackID)
 		assert.Equal(t, m.ID, got.Requirements[0].MatchID)
 
